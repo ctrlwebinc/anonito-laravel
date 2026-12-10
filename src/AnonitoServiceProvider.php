@@ -7,6 +7,7 @@ namespace Ctrlweb\Anonito;
 use Ctrlweb\Anonito\Anonymization\Pseudonymizer;
 use Ctrlweb\Anonito\Client\AnonitoClient;
 use Ctrlweb\Anonito\Commands\PairCommand;
+use Ctrlweb\Anonito\Commands\PullCommand;
 use Ctrlweb\Anonito\Commands\SchemaCommand;
 use Ctrlweb\Anonito\Commands\StatusCommand;
 use Ctrlweb\Anonito\Commands\SyncCommand;
@@ -67,6 +68,7 @@ class AnonitoServiceProvider extends ServiceProvider
 
         $this->commands([
             PairCommand::class,
+            PullCommand::class,
             SchemaCommand::class,
             StatusCommand::class,
             SyncCommand::class,

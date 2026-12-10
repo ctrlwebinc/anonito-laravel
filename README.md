@@ -39,8 +39,37 @@ serveur, et anonito ne peut pas la retrouver.
 | `anonito:status` | Vérifie la connexion et décrit l'environnement apparié |
 | `anonito:schema` | (Source) Déclare la structure de la base : noms et types, jamais de données. `--dry-run` pour l'afficher sans l'envoyer |
 
+| `anonito:sync` | (Source) Exécute la synchronisation en attente : anonymisation sur place, envoi des seuls blocs nouveaux. `--request` en demande une d'abord |
+| `anonito:pull` | (Test, poste) Restaure la dernière version anonymisée dans la base locale. `--snapshot=`, `--tables=`, `--login=`, `--purge` |
+
 Les tables listées dans `anonito.schema.ignore` (motifs `*` permis) ne sont jamais
 déclarées ni extraites. Les colonnes générées sont ignorées : la base les recalcule.
+
+### Synchronisation (source)
+
+Sur une source appariée, le package planifie `anonito:sync` toutes les cinq minutes : il
+suffit que le planificateur de Laravel tourne (`* * * * * php artisan schedule:run`).
+Sans synchronisation demandée par anonito, c'est un seul appel léger. Les données sont
+lues table par table dans l'ordre de la clé primaire, anonymisées en mémoire selon les
+règles, puis rangées en blocs compressés ; seuls les blocs qu'anonito n'a pas déjà sont
+envoyés. Une colonne non classée n'est jamais extraite. En cas d'erreur, anonito ne reçoit
+qu'un message générique : le détail reste dans le journal de ce serveur.
+
+### Récupération (test, poste de développement)
+
+```bash
+php artisan migrate                                   # le schéma local doit être à jour
+php artisan anonito:pull                              # dernière version
+php artisan anonito:pull --login=moi@exemple.test     # + connexion locale sur le premier compte
+php artisan anonito:pull --purge                      # efface la copie et le cache
+```
+
+`anonito:pull` refuse de tourner sur une source (`ANONITO_KEY` définie, jeton source) et
+quand `APP_ENV=production`. Il vide puis remplit les tables de la version ; les autres
+tables locales ne sont pas touchées. Seuls les blocs absents du cache local sont
+téléchargés, et l'empreinte SHA-256 de chacun est vérifiée. `--login` réécrit le courriel
+et le mot de passe d'un compte (`--user-id`, sinon le premier) **dans la base locale
+seulement** : rien de cela ne remonte vers anonito.
 
 ## Configuration
 
@@ -51,6 +80,9 @@ déclarées ni extraites. Les colonnes générées sont ignorées : la base les 
 | `ANONITO_KEY` | | Clé de pseudonymisation (source seulement) |
 | `ANONITO_CONNECTION` | connexion par défaut | Base à anonymiser ou à restaurer |
 | `ANONITO_STORAGE_PATH` | `storage/anonito` | Cache des blocs et état local |
+| `ANONITO_SCHEDULE` | `true` | Planifier `anonito:sync` sur une source |
+| `ANONITO_LOCAL_LOGIN` | | Courriel de connexion locale appliqué par `anonito:pull` |
+| `ANONITO_LOCAL_PASSWORD` | `password` | Mot de passe de connexion locale |
 
 Pour publier le fichier de configuration :
 

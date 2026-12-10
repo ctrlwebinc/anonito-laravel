@@ -56,6 +56,19 @@ return [
         'batch_size' => 1000,
     ],
 
+    /*
+    | Connexion à la copie locale (`anonito:pull --login=…`) : le compte choisi reçoit ce
+    | courriel et ce mot de passe dans la base locale seulement ; rien ne remonte à anonito.
+    */
+    'local_login' => [
+        'email' => env('ANONITO_LOCAL_LOGIN'),
+        'password' => env('ANONITO_LOCAL_PASSWORD'),
+        'table' => 'users',
+        'key' => 'id',
+        'email_column' => 'email',
+        'password_column' => 'password',
+    ],
+
     'http' => [
         'timeout' => (int) env('ANONITO_HTTP_TIMEOUT', 60),
         'retries' => 3,

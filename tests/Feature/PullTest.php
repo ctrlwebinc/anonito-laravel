@@ -1,0 +1,197 @@
+<?php
+
+declare(strict_types=1);
+
+use Ctrlweb\Anonito\Snapshot\ChunkCodec;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * @param  list<list<mixed>>  $rows
+ */
+function chunkOf(array $rows): string
+{
+    return ChunkCodec::compress(implode('', array_map(ChunkCodec::encodeRow(...), $rows)));
+}
+
+/**
+ * Faux anonito côté récupération : sert un manifeste et ses blocs, compte les téléchargements.
+ *
+ * @param  array<string, string>  $chunks  octets par empreinte
+ * @param  array<string, mixed>  $overrides
+ */
+function serveSnapshot(array $tables, array $chunks, array $overrides = [], string $role = 'test'): object
+{
+    $calls = new class
+    {
+        /** @var list<string> */
+        public array $downloaded = [];
+    };
+
+    Http::fake(function (Request $request) use ($tables, $chunks, $overrides, $role, $calls) {
+        $path = (string) parse_url($request->url(), PHP_URL_PATH);
+
+        if (str_starts_with($request->url(), 'https://storage.test/')) {
+            $hash = basename($path);
+            $calls->downloaded[] = $hash;
+
+            return Http::response($chunks[$hash] ?? '', 200);
+        }
+
+        return match (true) {
+            $path === '/api/v1/environment' => Http::response(['data' => ['name' => 'Poste', 'role' => $role]]),
+            $path === '/api/v1/snapshots/latest' => Http::response(['data' => [
+                'id' => 41, 'version' => 3, 'status' => 'ready', 'format' => 1, 'encryption' => 'server_side',
+                'committed_at' => '2026-12-10T10:00:00+00:00', 'wrapped_key' => null, 'tables' => $tables,
+                ...$overrides,
+            ]]),
+            $path === '/api/v1/snapshots/41/chunk-urls' => Http::response(['data' => [
+                'urls' => collect($request['hashes'])->mapWithKeys(fn (string $hash): array => [$hash => 'https://storage.test/chunks/'.$hash])->all(),
+                'unknown' => [],
+                'expires_at' => '2026-12-10T11:00:00+00:00',
+            ]]),
+            default => Http::response(['message' => 'Route inconnue : '.$path], 500),
+        };
+    });
+
+    return $calls;
+}
+
+beforeEach(function (): void {
+    config()->set('anonito.key', null);
+    config()->set('anonito.storage_path', sys_get_temp_dir().'/anonito-pull-'.bin2hex(random_bytes(4)));
+
+    Schema::create('users', function (Blueprint $table): void {
+        $table->id();
+        $table->string('email');
+        $table->string('name');
+        $table->string('password');
+        $table->string('api_secret');
+    });
+    Schema::create('orders', function (Blueprint $table): void {
+        $table->id();
+        $table->foreignId('user_id')->constrained();
+        $table->decimal('total', 10, 2);
+    });
+
+    DB::table('users')->insert(['email' => 'ancien@local.test', 'name' => 'Ancien', 'password' => 'x', 'api_secret' => 'y']);
+
+    $this->users = chunkOf([
+        [1, 'alice.1a2b@example.com', 'Alice Roy', '$2y$12$test'],
+        [2, 'marc.3c4d@example.com', 'Marc Côté', '$2y$12$test'],
+    ]);
+    $this->orders = chunkOf([[1, 1, '10.00'], [2, 2, '25.50'], [3, 1, '7.25']]);
+
+    $this->tables = [
+        ['name' => 'users', 'primary_key' => ['id'], 'columns' => ['id', 'email', 'name', 'password'], 'rows' => 2,
+            'chunks' => [['hash' => hash('sha256', $this->users), 'size' => strlen($this->users), 'rows' => 2]]],
+        ['name' => 'orders', 'primary_key' => ['id'], 'columns' => ['id', 'user_id', 'total'], 'rows' => 3,
+            'chunks' => [['hash' => hash('sha256', $this->orders), 'size' => strlen($this->orders), 'rows' => 3]]],
+    ];
+    $this->chunks = [hash('sha256', $this->users) => $this->users, hash('sha256', $this->orders) => $this->orders];
+});
+
+it('replaces the local tables with the latest version and fills excluded NOT NULL columns', function (): void {
+    serveSnapshot($this->tables, $this->chunks);
+
+    $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
+
+    expect(DB::table('users')->orderBy('id')->pluck('email')->all())->toBe(['alice.1a2b@example.com', 'marc.3c4d@example.com'])
+        ->and(DB::table('users')->where('id', 1)->value('api_secret'))->toBe('')
+        ->and(DB::table('orders')->count())->toBe(3)
+        ->and((float) DB::table('orders')->where('id', 2)->value('total'))->toBe(25.5);
+});
+
+it('downloads only the chunks missing from the local cache', function (): void {
+    $calls = serveSnapshot($this->tables, $this->chunks);
+
+    $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
+    expect($calls->downloaded)->toHaveCount(2);
+
+    $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
+    expect($calls->downloaded)->toHaveCount(2);
+});
+
+it('refuses a chunk whose content does not match its hash, and leaves the base untouched', function (): void {
+    $chunks = $this->chunks;
+    $chunks[hash('sha256', $this->users)] = $this->orders;
+    serveSnapshot($this->tables, $chunks);
+
+    $this->artisan('anonito:pull', ['--force' => true])
+        ->expectsOutputToContain('Bloc corrompu')
+        ->assertFailed();
+
+    expect(DB::table('users')->value('email'))->toBe('ancien@local.test');
+});
+
+it('restores only the requested tables', function (): void {
+    serveSnapshot($this->tables, $this->chunks);
+
+    $this->artisan('anonito:pull', ['--force' => true, '--tables' => ['users']])->assertSuccessful();
+
+    expect(DB::table('users')->count())->toBe(2)
+        ->and(DB::table('orders')->count())->toBe(0);
+});
+
+it('writes a local login on the first account, in the local base only', function (): void {
+    serveSnapshot($this->tables, $this->chunks);
+
+    $this->artisan('anonito:pull', ['--force' => true, '--login' => 'dev@ctrlweb.test', '--password' => 'secret-local'])
+        ->assertSuccessful();
+
+    $user = DB::table('users')->where('id', 1)->first();
+
+    expect($user->email)->toBe('dev@ctrlweb.test')
+        ->and(Hash::check('secret-local', $user->password))->toBeTrue()
+        ->and(DB::table('users')->where('id', 2)->value('email'))->toBe('marc.3c4d@example.com');
+
+    Http::assertNotSent(fn (Request $request): bool => str_contains($request->body(), 'dev@ctrlweb.test'));
+});
+
+it('asks for confirmation before replacing the tables', function (): void {
+    serveSnapshot($this->tables, $this->chunks);
+
+    $this->artisan('anonito:pull')
+        ->expectsConfirmation('Les tables de la version seront vidées puis remplies dans la base locale. Continuer ?', 'no')
+        ->assertFailed();
+
+    expect(DB::table('users')->value('email'))->toBe('ancien@local.test');
+});
+
+it('refuses to run on a source, in production, or with a source token', function (): void {
+    config()->set('anonito.key', 'base64:'.base64_encode(str_repeat('s', 32)));
+    $this->artisan('anonito:pull', ['--force' => true])->assertFailed();
+
+    config()->set('anonito.key', null);
+    app()->detectEnvironment(fn (): string => 'production');
+    $this->artisan('anonito:pull', ['--force' => true])->assertFailed();
+
+    app()->detectEnvironment(fn (): string => 'testing');
+    serveSnapshot($this->tables, $this->chunks, role: 'source');
+    $this->artisan('anonito:pull', ['--force' => true])->assertFailed();
+
+    expect(DB::table('users')->value('email'))->toBe('ancien@local.test');
+});
+
+it('refuses end-to-end encrypted versions until they are supported', function (): void {
+    serveSnapshot($this->tables, $this->chunks, ['encryption' => 'end_to_end', 'wrapped_key' => 'abc']);
+
+    $this->artisan('anonito:pull', ['--force' => true])
+        ->expectsOutputToContain('bout en bout')
+        ->assertFailed();
+});
+
+it('purges the restored tables and the chunk cache', function (): void {
+    serveSnapshot($this->tables, $this->chunks);
+    $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
+
+    $this->artisan('anonito:pull', ['--purge' => true, '--force' => true])->assertSuccessful();
+
+    expect(DB::table('users')->count())->toBe(0)
+        ->and(DB::table('orders')->count())->toBe(0)
+        ->and(is_dir(config('anonito.storage_path').'/cache'))->toBeFalse();
+});

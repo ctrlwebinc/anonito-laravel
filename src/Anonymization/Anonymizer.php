@@ -107,18 +107,11 @@ final class Anonymizer
      */
     private function emptyValue(ColumnRule $rule): string|int|null
     {
-        $type = strtolower($rule->type);
+        if ($rule->nullable && $rule->strategy !== 'fixed') {
+            return null;
+        }
 
-        return match (true) {
-            $rule->nullable && $rule->strategy !== 'fixed' => null,
-            (bool) preg_match('/int|decimal|numeric|float|double|real|bit|bool/', $type) => 0,
-            str_starts_with($type, 'datetime') || str_starts_with($type, 'timestamp') => '1970-01-01 00:00:00',
-            str_starts_with($type, 'date') => '1970-01-01',
-            str_starts_with($type, 'time') => '00:00:00',
-            str_starts_with($type, 'year') => '1970',
-            str_starts_with($type, 'json') => '{}',
-            default => '',
-        };
+        return NeutralValue::for($rule->type);
     }
 
     private function isInteger(ColumnRule $rule): bool
