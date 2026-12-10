@@ -16,7 +16,13 @@ copie sur les postes de développement et les environnements de test.
   libsodium 1.0.22 ou plus, ou l'extension `pqcrypto`, accélèrent le chiffrement de bout en
   bout, sans être requis)
 - Laravel 13
-- MySQL ou MariaDB
+- MySQL, MariaDB ou PostgreSQL (testés : MySQL 8.4, MariaDB 11.8, PostgreSQL 17)
+
+Sous PostgreSQL, `anonito:pull` remplace les tables dans une seule transaction : il rend les
+clés étrangères reportables le temps du remplissage, puis les vérifie et les remet en état.
+L'utilisateur de la base locale doit donc être propriétaire des tables, comme celui qui a
+lancé les migrations. Si la version restaurée laisse des lignes orphelines (restauration
+partielle avec `--tables`, par exemple), rien n'est modifié.
 
 ## Installation
 
@@ -130,9 +136,10 @@ composer install
 composer check   # Pint, Larastan (niveau 6), Pest
 ```
 
-Les tests tournent sur SQLite en mémoire. Pour les faire tourner sur MySQL ou MariaDB (la
-CI le fait sur MySQL 8.4 et MariaDB 11.8), pointez-les vers une base **dédiée aux tests** :
-ses tables sont effacées avant chaque test.
+Les tests tournent sur SQLite en mémoire. Pour les faire tourner sur MySQL, MariaDB ou
+PostgreSQL (la CI le fait sur MySQL 8.4, MariaDB 11.8 et PostgreSQL 17), pointez-les vers une
+base **dédiée aux tests** : ses tables sont effacées avant chaque test. Pour PostgreSQL :
+`DB_CONNECTION=pgsql` et `DB_PORT=5432`.
 
 ```bash
 DB_CONNECTION=mysql DB_HOST=127.0.0.1 DB_DATABASE=anonito_package_test \
