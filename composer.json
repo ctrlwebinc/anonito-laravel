@@ -2,7 +2,7 @@
     "name": "ctrlwebinc/anonito",
     "description": "Package Laravel d'anonito : anonymise la base de production sur place et restaure une copie anonymisée en local, pour les développeurs et les agents IA.",
     "type": "library",
-    "license": "proprietary",
+    "license": "MIT",
     "keywords": ["laravel", "anonymization", "database", "gdpr", "snapshot"],
     "homepage": "https://anoni.to",
     "authors": [

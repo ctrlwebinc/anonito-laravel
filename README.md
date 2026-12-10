@@ -145,3 +145,9 @@ base **dédiée aux tests** : ses tables sont effacées avant chaque test. Pour 
 DB_CONNECTION=mysql DB_HOST=127.0.0.1 DB_DATABASE=anonito_package_test \
 DB_USERNAME=anonito_test DB_PASSWORD=anonito_test composer test
 ```
+
+## Licence
+
+Logiciel libre sous licence MIT, © 2026 Contrôle Web Inc. (ctrlweb). Voir [LICENSE](LICENSE).
+Le package est le client du service anonito : son utilisation demande un compte sur
+[anoni.to](https://anoni.to).
