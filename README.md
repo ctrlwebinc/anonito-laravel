@@ -1,28 +1,28 @@
-# anonito pour Laravel
+# anonito for Laravel
 
-Package Laravel du service [anonito](https://anoni.to) : il anonymise la base de
-production **sur place**, envoie à anonito un instantané déjà anonymisé, et restaure cette
-copie sur les postes de développement et les environnements de test.
+Laravel package for the [anonito](https://anoni.to) service: it anonymizes your production
+database **in place**, sends anonito a snapshot that is already anonymized, and restores that
+copy on development workstations and test environments.
 
-- **Aucune donnée réelle ne quitte votre serveur** : l'anonymisation se fait avant l'envoi.
-- **Aucun port entrant** : le package ne fait que des appels sortants vers anonito.
-- **Refus par défaut** : une colonne que personne n'a classée n'est jamais envoyée.
+- **No real data leaves your server**: anonymization happens before anything is sent.
+- **No inbound port**: the package only makes outbound calls to anonito.
+- **Deny by default**: a column nobody has classified is never sent.
 
-> En développement : jalon M2. Les commandes ci-dessous arrivent au fil des versions.
+> In development (milestone M2). The commands below land release by release.
 
-## Prérequis
+## Requirements
 
-- PHP 8.3 ou plus, extensions `sodium`, `openssl`, `zlib` et `json` (PHP 8.6 avec
-  libsodium 1.0.22 ou plus, ou l'extension `pqcrypto`, accélèrent le chiffrement de bout en
-  bout, sans être requis)
+- PHP 8.3 or later, with the `sodium`, `openssl`, `zlib` and `json` extensions (PHP 8.6 with
+  libsodium 1.0.22 or later, or the `pqcrypto` extension, speeds up end-to-end encryption but
+  is not required)
 - Laravel 13
-- MySQL, MariaDB ou PostgreSQL (testés : MySQL 8.4, MariaDB 11.8, PostgreSQL 17)
+- MySQL, MariaDB or PostgreSQL (tested: MySQL 8.4, MariaDB 11.8, PostgreSQL 17)
 
-Sous PostgreSQL, `anonito:pull` remplace les tables dans une seule transaction : il rend les
-clés étrangères reportables le temps du remplissage, puis les vérifie et les remet en état.
-L'utilisateur de la base locale doit donc être propriétaire des tables, comme celui qui a
-lancé les migrations. Si la version restaurée laisse des lignes orphelines (restauration
-partielle avec `--tables`, par exemple), rien n'est modifié.
+On PostgreSQL, `anonito:pull` replaces the tables in a single transaction: it makes foreign
+keys deferrable while the tables are filled, then checks them and restores them as they were.
+The local database user must therefore own the tables, like the user that ran the
+migrations. If the restored snapshot would leave orphaned rows (a partial restore with
+`--tables`, for example), nothing is changed.
 
 ## Installation
 
@@ -31,123 +31,120 @@ composer require ctrlwebinc/anonito
 php artisan anonito:pair
 ```
 
-`anonito:pair` affiche un code à usage unique. Dans anonito, ouvrez l'application, onglet
-« Environnements », et saisissez le code :
+`anonito:pair` displays a one-time code. In anonito, open the application, go to the
+"Environments" tab and enter the code:
 
-- **serveur** (source ou test) : « Apparier un package », réservé aux propriétaires du compte ;
-- **poste de développement** : « Apparier mon poste », ouvert à tout membre. Celui d'un
-  simple membre attend l'approbation d'un propriétaire (jusqu'à 24 h, prévenu par
-  courriel) : laissez la commande ouverte. Le jeton d'un poste expire après 90 jours ; la
-  commande affiche la date, et le renouvellement se fait dans anonito.
+- **server** (source or test): "Pair a package", restricted to account owners;
+- **development workstation**: "Pair my workstation", open to every member. A plain member's
+  workstation waits for an owner's approval (up to 24 hours, notified by email): leave the
+  command running. A workstation token expires after 90 days; the command shows the date, and
+  renewal happens in anonito.
 
-Le jeton est ensuite enregistré dans `.env` (`ANONITO_TOKEN`).
+The token is then saved to `.env` (`ANONITO_TOKEN`).
 
-Sur le serveur **source** (production), l'appariement génère aussi `ANONITO_KEY`, la clé
-de pseudonymisation. **Sauvegardez-la avec vos autres secrets** : elle ne quitte jamais ce
-serveur, et anonito ne peut pas la retrouver.
+On the **source** server (production), pairing also generates `ANONITO_KEY`, the
+pseudonymization key. **Back it up with your other secrets**: it never leaves this server, and
+anonito cannot recover it.
 
-## Commandes
+## Commands
 
-| Commande | Rôle |
+| Command | Purpose |
 |---|---|
-| `anonito:pair` | Apparie ce serveur ou ce poste à une application anonito |
-| `anonito:status` | Vérifie la connexion et décrit l'environnement apparié |
-| `anonito:schema` | (Source) Déclare la structure de la base : noms et types, jamais de données. `--dry-run` pour l'afficher sans l'envoyer |
-| `anonito:sync` | (Source) Exécute la synchronisation en attente : anonymisation sur place, envoi des seuls blocs nouveaux. `--request` en demande une d'abord |
-| `anonito:pull` | (Test, poste) Restaure la dernière version anonymisée dans la base locale. `--snapshot=`, `--tables=`, `--login=`, `--purge` |
-| `anonito:key` | (Test, poste) Déclare la clé de chiffrement de bout en bout de ce poste, en la générant si besoin. `--rotate` pour en changer, `--sync` pour demander ensuite une synchronisation |
+| `anonito:pair` | Pair this server or workstation with an anonito application |
+| `anonito:status` | Check the connection and describe the paired environment |
+| `anonito:schema` | (Source) Declare the database structure: names and types, never data. `--dry-run` prints it without sending it |
+| `anonito:sync` | (Source) Run the pending sync: in-place anonymization, upload of new chunks only. `--request` requests one first |
+| `anonito:pull` | (Test, workstation) Restore the latest anonymized snapshot into the local database. `--snapshot=`, `--tables=`, `--login=`, `--purge` |
+| `anonito:key` | (Test, workstation) Declare this workstation's end-to-end encryption key, generating it if needed. `--rotate` to replace it, `--sync` to request a sync afterwards |
 
-Les tables listées dans `anonito.schema.ignore` (motifs `*` permis) ne sont jamais
-déclarées ni extraites. Les colonnes générées sont ignorées : la base les recalcule.
+Tables listed in `anonito.schema.ignore` (`*` wildcards allowed) are never declared or
+extracted. Generated columns are skipped: the database computes them again.
 
-### Synchronisation (source)
+### Sync (source)
 
-Sur une source appariée, le package planifie `anonito:sync` toutes les cinq minutes : il
-suffit que le planificateur de Laravel tourne (`* * * * * php artisan schedule:run`).
-Sans synchronisation demandée par anonito, c'est un seul appel léger. Les données sont
-lues table par table dans l'ordre de la clé primaire, anonymisées en mémoire selon les
-règles, puis rangées en blocs compressés ; seuls les blocs qu'anonito n'a pas déjà sont
-envoyés. Une colonne non classée n'est jamais extraite. En cas d'erreur, anonito ne reçoit
-qu'un message générique : le détail reste dans le journal de ce serveur.
+On a paired source, the package schedules `anonito:sync` every five minutes: all you need is
+Laravel's scheduler running (`* * * * * php artisan schedule:run`). When anonito has not
+requested a sync, this is a single lightweight call. Data is read table by table in primary
+key order, anonymized in memory according to the rules, then packed into compressed chunks;
+only the chunks anonito does not already have are uploaded. An unclassified column is never
+extracted. When something fails, anonito only receives a generic message: the details stay in
+this server's log.
 
-### Récupération (test, poste de développement)
+### Pull (test environment, development workstation)
 
 ```bash
-php artisan migrate                                   # le schéma local doit être à jour
-php artisan anonito:pull                              # dernière version
-php artisan anonito:pull --login=moi@exemple.test     # + connexion locale sur le premier compte
-php artisan anonito:pull --purge                      # efface la copie et le cache
+php artisan migrate                                   # the local schema must be up to date
+php artisan anonito:pull                              # latest snapshot
+php artisan anonito:pull --login=me@example.test      # + local login on the first account
+php artisan anonito:pull --purge                      # delete the copy and the cache
 ```
 
-`anonito:pull` refuse de tourner sur une source (`ANONITO_KEY` définie, jeton source) et
-quand `APP_ENV=production`. Il vide puis remplit les tables de la version ; les autres
-tables locales ne sont pas touchées. Seuls les blocs absents du cache local sont
-téléchargés, et l'empreinte SHA-256 de chacun est vérifiée. `--login` réécrit le courriel
-et le mot de passe d'un compte (`--user-id`, sinon le premier) **dans la base locale
-seulement** : rien de cela ne remonte vers anonito.
+`anonito:pull` refuses to run on a source (`ANONITO_KEY` set, source token) and when
+`APP_ENV=production`. It empties and then fills the snapshot's tables; other local tables are
+left alone. Only chunks missing from the local cache are downloaded, and the SHA-256 hash of
+each one is checked. `--login` rewrites the email and password of an account (`--user-id`,
+otherwise the first one) **in the local database only**: none of it goes back to anonito.
 
-### Chiffrement de bout en bout
+### End-to-end encryption
 
-Quand l'application est réglée « de bout en bout » dans anonito, anonito ne peut pas lire
-les versions :
+When the application is set to "end-to-end" in anonito, anonito cannot read the snapshots:
 
-- chaque environnement de test (poste ou serveur) a une paire de clés **X-Wing** (hybride
-  post-quantique ML-KEM-768 + X25519). `anonito:pair` la génère, déclare la clé publique
-  et garde la clé secrète dans `.env` (`ANONITO_SECRET_KEY`), qui ne quitte jamais le poste.
-  Un poste apparié avant le bout en bout lance `php artisan anonito:key --sync` ;
-- la source chiffre chaque bloc en AES-256-GCM avec une clé dérivée d'`ANONITO_KEY`, puis
-  enveloppe cette clé pour chaque environnement de test qui a déclaré la sienne. Le
-  chiffrement est déterministe : un bloc inchangé n'est pas renvoyé. Quand un
-  environnement perd l'accès, la clé change et la synchronisation suivante renvoie tout ;
-- `anonito:pull` désenveloppe la clé avec `ANONITO_SECRET_KEY` et déchiffre les blocs. Le
-  cache local les garde chiffrés. Une version envoyée avant la déclaration de la clé du
-  poste reste illisible pour lui : la commande indique quoi faire.
+- each test environment (workstation or server) has an **X-Wing** key pair (post-quantum
+  hybrid ML-KEM-768 + X25519). `anonito:pair` generates it, declares the public key and keeps
+  the secret key in `.env` (`ANONITO_SECRET_KEY`), which never leaves the workstation. A
+  workstation paired before end-to-end encryption runs `php artisan anonito:key --sync`;
+- the source encrypts each chunk with AES-256-GCM using a key derived from `ANONITO_KEY`, then
+  wraps that key for each test environment that has declared its own. Encryption is
+  deterministic: an unchanged chunk is not uploaded again. When an environment loses access,
+  the key changes and the next sync uploads everything;
+- `anonito:pull` unwraps the key with `ANONITO_SECRET_KEY` and decrypts the chunks. The local
+  cache keeps them encrypted. A snapshot uploaded before the workstation declared its key
+  stays unreadable to it: the command explains what to do.
 
-X-Wing passe par sodium quand PHP le fournit (PHP 8.6 compilé avec libsodium 1.0.22 ou
-plus), sinon par l'extension Rust [`pqcrypto`](https://github.com/paragonie/ext-pqcrypto)
-si elle est chargée, sinon par du PHP pur (`paragonie/pqcrypto_compat`). Les trois sont
-vérifiées sur les vecteurs de test officiels et interopèrent ; `ANONITO_KEM` force un choix.
+X-Wing goes through sodium when PHP provides it (PHP 8.6 built with libsodium 1.0.22 or
+later), otherwise through the Rust [`pqcrypto`](https://github.com/paragonie/ext-pqcrypto)
+extension if it is loaded, otherwise through pure PHP (`paragonie/pqcrypto_compat`). All three
+are checked against the official test vectors and interoperate; `ANONITO_KEM` forces a choice.
 
 ## Configuration
 
-| Variable | Défaut | Rôle |
+| Variable | Default | Purpose |
 |---|---|---|
-| `ANONITO_URL` | `https://anoni.to` | Adresse du service |
-| `ANONITO_TOKEN` | | Jeton de l'environnement (écrit par `anonito:pair`) |
-| `ANONITO_KEY` | | Clé de pseudonymisation (source seulement) |
-| `ANONITO_SECRET_KEY` | | Clé secrète X-Wing de ce poste (test seulement, écrite par `anonito:pair` ou `anonito:key`) |
-| `ANONITO_KEM` | `auto` | Implémentation X-Wing : `auto`, `sodium`, `extension` ou `php` |
-| `ANONITO_CONNECTION` | connexion par défaut | Base à anonymiser ou à restaurer |
-| `ANONITO_STORAGE_PATH` | `storage/anonito` | Cache des blocs et état local |
-| `ANONITO_SCHEDULE` | `true` | Planifier `anonito:sync` sur une source |
-| `ANONITO_LOCAL_LOGIN` | | Courriel de connexion locale appliqué par `anonito:pull` |
-| `ANONITO_LOCAL_PASSWORD` | `password` | Mot de passe de connexion locale |
+| `ANONITO_URL` | `https://anoni.to` | Service URL |
+| `ANONITO_TOKEN` | | Environment token (written by `anonito:pair`) |
+| `ANONITO_KEY` | | Pseudonymization key (source only) |
+| `ANONITO_SECRET_KEY` | | This workstation's X-Wing secret key (test only, written by `anonito:pair` or `anonito:key`) |
+| `ANONITO_KEM` | `auto` | X-Wing implementation: `auto`, `sodium`, `extension` or `php` |
+| `ANONITO_CONNECTION` | default connection | Database to anonymize or restore |
+| `ANONITO_STORAGE_PATH` | `storage/anonito` | Chunk cache and local state |
+| `ANONITO_SCHEDULE` | `true` | Schedule `anonito:sync` on a source |
+| `ANONITO_LOCAL_LOGIN` | | Local login email applied by `anonito:pull` |
+| `ANONITO_LOCAL_PASSWORD` | `password` | Local login password |
 
-Pour publier le fichier de configuration :
+To publish the configuration file:
 
 ```bash
 php artisan vendor:publish --tag=anonito-config
 ```
 
-## Développement du package
+## Package development
 
 ```bash
 composer install
-composer check   # Pint, Larastan (niveau 6), Pest
+composer check   # Pint, Larastan (level 6), Pest
 ```
 
-Les tests tournent sur SQLite en mémoire. Pour les faire tourner sur MySQL, MariaDB ou
-PostgreSQL (la CI le fait sur MySQL 8.4, MariaDB 11.8 et PostgreSQL 17), pointez-les vers une
-base **dédiée aux tests** : ses tables sont effacées avant chaque test. Pour PostgreSQL :
-`DB_CONNECTION=pgsql` et `DB_PORT=5432`.
+Tests run on in-memory SQLite. To run them on MySQL, MariaDB or PostgreSQL (CI does so on
+MySQL 8.4, MariaDB 11.8 and PostgreSQL 17), point them at a **test-only** database: its
+tables are dropped before each test. For PostgreSQL: `DB_CONNECTION=pgsql` and `DB_PORT=5432`.
 
 ```bash
 DB_CONNECTION=mysql DB_HOST=127.0.0.1 DB_DATABASE=anonito_package_test \
 DB_USERNAME=anonito_test DB_PASSWORD=anonito_test composer test
 ```
 
-## Licence
+## License
 
-Logiciel libre sous licence MIT, © 2026 Contrôle Web Inc. (ctrlweb). Voir [LICENSE](LICENSE).
-Le package est le client du service anonito : son utilisation demande un compte sur
-[anoni.to](https://anoni.to).
+Open-source software licensed under the MIT license, © 2026 Contrôle Web Inc. (ctrlweb). See
+[LICENSE](LICENSE). The package is the client of the anonito service: using it requires an
+account on [anoni.to](https://anoni.to).

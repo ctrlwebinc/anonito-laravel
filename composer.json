@@ -1,6 +1,6 @@
 {
     "name": "ctrlwebinc/anonito",
-    "description": "Package Laravel d'anonito : anonymise la base de production sur place et restaure une copie anonymisée en local, pour les développeurs et les agents IA.",
+    "description": "anonito for Laravel: anonymizes your production database in place and restores an anonymized copy locally, for developers and AI agents.",
     "type": "library",
     "license": "MIT",
     "keywords": ["laravel", "anonymization", "database", "gdpr", "snapshot"],
