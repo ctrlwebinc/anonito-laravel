@@ -13,7 +13,7 @@ copie sur les postes de développement et les environnements de test.
 ## Prérequis
 
 - PHP 8.3 ou plus, extensions `sodium`, `zlib` et `json`
-- Laravel 11, 12 ou 13
+- Laravel 13
 - MySQL ou MariaDB
 
 ## Installation
