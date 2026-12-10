@@ -11,8 +11,8 @@ use ParagonIE\PQCrypto\XWing\EncapsulationKey;
 use Random\RandomException;
 
 /**
- * X-Wing en PHP pur (paragonie/pqcrypto_compat) : fonctionne partout, y compris sans
- * extension. La partie X25519 passe par sodium (ou sodium_compat).
+ * Pure PHP X-Wing (paragonie/pqcrypto_compat): works everywhere, including without any
+ * extension. The X25519 part goes through sodium (or sodium_compat).
  */
 final class PhpXWing implements Kem
 {
@@ -28,7 +28,7 @@ final class PhpXWing implements Kem
         try {
             return $this->keyPairFromSeed(random_bytes(self::SECRET_KEY_BYTES));
         } catch (RandomException $exception) {
-            throw new EncryptionException('Impossible de tirer une graine X-Wing.', previous: $exception);
+            throw new EncryptionException('Unable to generate an X-Wing seed.', previous: $exception);
         }
     }
 
@@ -39,7 +39,7 @@ final class PhpXWing implements Kem
         try {
             [, $publicKey] = XWing::generateKeypairFromSeed($seed);
         } catch (Exception $exception) {
-            throw new EncryptionException('Impossible de dériver la paire de clés X-Wing.', previous: $exception);
+            throw new EncryptionException('Unable to derive the X-Wing key pair.', previous: $exception);
         }
 
         return new KeyPair($seed, $publicKey->bytes());
@@ -52,7 +52,7 @@ final class PhpXWing implements Kem
         try {
             $result = XWing::encapsulate(new EncapsulationKey($publicKey));
         } catch (Exception $exception) {
-            throw new EncryptionException('Encapsulation X-Wing impossible.', previous: $exception);
+            throw new EncryptionException('X-Wing encapsulation failed.', previous: $exception);
         }
 
         return new Encapsulation($result['sharedKey'], $result['ciphertext']);
@@ -66,7 +66,7 @@ final class PhpXWing implements Kem
         try {
             return XWing::decapsulate(new DecapsulationKey($secretKey), $ciphertext);
         } catch (Exception $exception) {
-            throw new EncryptionException('Décapsulation X-Wing impossible.', previous: $exception);
+            throw new EncryptionException('X-Wing decapsulation failed.', previous: $exception);
         }
     }
 }

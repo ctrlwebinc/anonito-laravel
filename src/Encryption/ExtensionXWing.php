@@ -8,8 +8,8 @@ use Exception;
 use ParagonIE\PQCrypto\Compat;
 
 /**
- * X-Wing par l'extension Rust `pqcrypto` (paragonie/ext-pqcrypto), plus rapide. Passe par
- * la façade de pqcrypto_compat, qui délègue à l'extension quand elle est chargée.
+ * X-Wing through the `pqcrypto` Rust extension (paragonie/ext-pqcrypto), faster. Goes through
+ * the pqcrypto_compat facade, which delegates to the extension when it is loaded.
  */
 final class ExtensionXWing implements Kem
 {
@@ -23,7 +23,7 @@ final class ExtensionXWing implements Kem
     public function __construct()
     {
         if (! self::isAvailable()) {
-            throw new EncryptionException("L'extension PHP pqcrypto n'est pas chargée.");
+            throw new EncryptionException('The pqcrypto PHP extension is not loaded.');
         }
     }
 
@@ -37,7 +37,7 @@ final class ExtensionXWing implements Kem
         try {
             [$secretKey, $publicKey] = Compat::xwing_keygen();
         } catch (Exception $exception) {
-            throw new EncryptionException('Impossible de générer la paire de clés X-Wing.', previous: $exception);
+            throw new EncryptionException('Unable to generate the X-Wing key pair.', previous: $exception);
         }
 
         return new KeyPair($secretKey->bytes(), $publicKey->bytes());
@@ -50,7 +50,7 @@ final class ExtensionXWing implements Kem
         try {
             [, $publicKey] = Compat::xwing_seed_keypair($seed);
         } catch (Exception $exception) {
-            throw new EncryptionException('Impossible de dériver la paire de clés X-Wing.', previous: $exception);
+            throw new EncryptionException('Unable to derive the X-Wing key pair.', previous: $exception);
         }
 
         return new KeyPair($seed, $publicKey->bytes());
@@ -63,7 +63,7 @@ final class ExtensionXWing implements Kem
         try {
             $result = Compat::xwing_encaps($publicKey);
         } catch (Exception $exception) {
-            throw new EncryptionException('Encapsulation X-Wing impossible.', previous: $exception);
+            throw new EncryptionException('X-Wing encapsulation failed.', previous: $exception);
         }
 
         return new Encapsulation($result['sharedKey'], $result['ciphertext']);
@@ -77,7 +77,7 @@ final class ExtensionXWing implements Kem
         try {
             return Compat::xwing_decaps($secretKey, $ciphertext);
         } catch (Exception $exception) {
-            throw new EncryptionException('Décapsulation X-Wing impossible.', previous: $exception);
+            throw new EncryptionException('X-Wing decapsulation failed.', previous: $exception);
         }
     }
 }

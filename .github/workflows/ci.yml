@@ -1,10 +1,10 @@
 name: CI
 
-# composer check (Pint, Larastan, Pest) sur chaque version de PHP prise en charge.
+# composer check (Pint, Larastan, Pest) on every supported PHP version.
 #
-# L'organisation n'autorise que les actions locales (`local_only`) : aucune action externe
-# (pas même actions/checkout). Le code est récupéré avec git et tout tourne dans l'image
-# officielle php:<version>-cli, préparée par .github/ci/prepare-php.sh.
+# The organization only allows local actions (`local_only`): no external action
+# (not even actions/checkout). The code is fetched with git and everything runs in the
+# official php:<version>-cli image, prepared by .github/ci/prepare-php.sh.
 on:
   push:
     branches: [develop, main, master]
@@ -55,8 +55,8 @@ jobs:
       - name: composer check
         run: composer check
 
-  # Les mêmes tests sur une vraie base : MySQL, MariaDB et PostgreSQL, en services Docker (ce
-  # ne sont pas des actions, la politique local_only les permet).
+  # The same tests against a real database: MySQL, MariaDB and PostgreSQL, as Docker services
+  # (these are not actions, so the local_only policy allows them).
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 20

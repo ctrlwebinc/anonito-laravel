@@ -11,14 +11,14 @@ use Ctrlweb\Anonito\Schema\TableSchema;
 use Illuminate\Console\Command;
 
 /**
- * Déclare à anonito la structure de la base source (noms et types, jamais de données),
- * pour que le propriétaire classe les colonnes. Une colonne non classée reste exclue.
+ * Declares the structure of the source database to anonito (names and types, never data),
+ * so the owner can classify the columns. An unclassified column stays excluded.
  */
 class SchemaCommand extends Command
 {
-    protected $signature = 'anonito:schema {--dry-run : Afficher la structure sans l\'envoyer}';
+    protected $signature = 'anonito:schema {--dry-run : Show the structure without sending it}';
 
-    protected $description = 'Déclare à anonito la structure de la base source (sans aucune donnée)';
+    protected $description = 'Declare the structure of the source database to anonito (without any data)';
 
     public function handle(SchemaReader $reader, AnonitoClient $client): int
     {
@@ -26,7 +26,7 @@ class SchemaCommand extends Command
 
         if ($this->option('dry-run')) {
             $this->table(
-                ['Table', 'Clé primaire', 'Colonnes', 'Lignes (estimation)'],
+                ['Table', 'Primary key', 'Columns', 'Rows (estimate)'],
                 array_map(fn (TableSchema $table): array => [
                     $table->name,
                     $table->primaryKey === null ? '—' : implode(', ', $table->primaryKey),
@@ -47,17 +47,17 @@ class SchemaCommand extends Command
         }
 
         $this->components->info(sprintf(
-            'Schéma déclaré : %d table(s), %d colonne(s).',
+            'Schema declared: %d table(s), %d column(s).',
             (int) ($diff['tables'] ?? count($tables)),
             (int) ($diff['columns'] ?? 0),
         ));
 
         foreach ([
-            'added_tables' => 'Tables nouvelles',
-            'missing_tables' => 'Tables disparues',
-            'added_columns' => 'Colonnes nouvelles',
-            'missing_columns' => 'Colonnes disparues',
-            'changed_columns' => 'Colonnes modifiées',
+            'added_tables' => 'New tables',
+            'missing_tables' => 'Missing tables',
+            'added_columns' => 'New columns',
+            'missing_columns' => 'Missing columns',
+            'changed_columns' => 'Changed columns',
         ] as $key => $label) {
             $items = is_array($diff[$key] ?? null) ? $diff[$key] : [];
 
@@ -67,7 +67,7 @@ class SchemaCommand extends Command
         }
 
         if (! empty($diff['added_tables']) || ! empty($diff['added_columns'])) {
-            $this->components->warn('Les nouvelles colonnes restent exclues tant qu\'elles ne sont pas classées dans anonito.');
+            $this->components->warn('New columns stay excluded until they are classified in anonito.');
         }
 
         return self::SUCCESS;

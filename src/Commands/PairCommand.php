@@ -15,31 +15,31 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Sleep;
 
 /**
- * Apparie ce serveur ou ce poste à une application anonito : affiche un code à usage
- * unique, attend qu'un propriétaire l'approuve, puis enregistre le jeton dans le `.env`.
- * Sur une source, génère aussi la clé de pseudonymisation (ANONITO_KEY), qui ne quitte
- * jamais ce serveur. Sur un environnement de test, garde la clé secrète X-Wing
- * (ANONITO_SECRET_KEY) dont la clé publique a été déclarée avec la demande.
+ * Pairs this server or workstation with an anonito application: shows a one-time code,
+ * waits for an owner to approve it, then saves the token in `.env`.
+ * On a source, also generates the pseudonymization key (ANONITO_KEY), which never leaves
+ * this server. On a test environment, keeps the X-Wing secret key (ANONITO_SECRET_KEY)
+ * whose public key was declared with the request.
  */
 class PairCommand extends Command
 {
     protected $signature = 'anonito:pair
-        {--name= : Nom affiché dans anonito (défaut : nom de l\'application et de la machine)}
-        {--force : Remplacer le jeton existant}';
+        {--name= : Name shown in anonito (default: application name and host name)}
+        {--force : Replace the existing token}';
 
-    protected $description = 'Apparie ce serveur ou ce poste à une application anonito';
+    protected $description = 'Pair this server or workstation with an anonito application';
 
     public function handle(AnonitoClient $client, EnvironmentFile $env, WorkstationKey $keys): int
     {
         if ($client->isConfigured() && ! $this->option('force')) {
-            $this->components->warn('Ce poste est déjà apparié (ANONITO_TOKEN). Relancez avec --force pour le remplacer.');
+            $this->components->warn('This workstation is already paired (ANONITO_TOKEN). Run again with --force to replace it.');
 
             return self::FAILURE;
         }
 
         $name = $this->option('name') !== null && $this->option('name') !== ''
             ? (string) $this->option('name')
-            : trim(config()->string('app.name', 'Laravel').' — '.(gethostname() ?: 'poste'));
+            : trim(config()->string('app.name', 'Laravel').' — '.(gethostname() ?: 'workstation'));
 
         $keyPair = $this->keyPair($keys);
 
@@ -52,10 +52,10 @@ class PairCommand extends Command
         }
 
         $this->newLine();
-        $this->line('  Code d\'appariement : <options=bold>'.$ticket['code'].'</>');
-        $this->line('  Dans anonito, ouvrez l\'application, onglet « Environnements », et saisissez ce code :');
-        $this->line('  « Apparier mon poste » pour votre poste de développement, « Apparier un package » pour un serveur.');
-        $this->line('  Il expire à '.Carbon::parse($ticket['expires_at'])->setTimezone(config()->string('app.timezone', 'UTC'))->format('H:i').'.');
+        $this->line('  Pairing code: <options=bold>'.$ticket['code'].'</>');
+        $this->line('  In anonito, open the application, "Environments" tab, and enter this code:');
+        $this->line('  "Pair my workstation" for your development workstation, "Pair a package" for a server.');
+        $this->line('  It expires at '.Carbon::parse($ticket['expires_at'])->setTimezone(config()->string('app.timezone', 'UTC'))->format('H:i').'.');
         $this->newLine();
 
         $result = $this->waitForApproval($client, $ticket['id'], $ticket['secret']);
@@ -68,7 +68,7 @@ class PairCommand extends Command
         $role = is_string($result['environment']['role'] ?? null) ? $result['environment']['role'] : '';
 
         $this->components->info(sprintf(
-            'Apparié : « %s » (%s), application « %s ». Jeton enregistré dans .env (ANONITO_TOKEN).',
+            'Paired: "%s" (%s), application "%s". Token saved in .env (ANONITO_TOKEN).',
             (string) ($result['environment']['name'] ?? $name),
             $role,
             (string) (is_array($result['environment']['application'] ?? null) ? ($result['environment']['application']['name'] ?? '') : ''),
@@ -77,7 +77,7 @@ class PairCommand extends Command
         $expiresAt = $result['environment']['token_expires_at'] ?? null;
 
         if (is_string($expiresAt) && $expiresAt !== '') {
-            $this->components->warn('Ce jeton expire le '.Carbon::parse($expiresAt)->setTimezone(config()->string('app.timezone', 'UTC'))->format('Y-m-d').' : renouvelez-le dans anonito avant cette date.');
+            $this->components->warn('This token expires on '.Carbon::parse($expiresAt)->setTimezone(config()->string('app.timezone', 'UTC'))->format('Y-m-d').': renew it in anonito before that date.');
         }
 
         if ($role === 'source') {
@@ -90,22 +90,22 @@ class PairCommand extends Command
     }
 
     /**
-     * La paire déjà enregistrée sur ce poste (réappariement), ou une nouvelle.
+     * The key pair already saved on this workstation (re-pairing), or a new one.
      */
     private function keyPair(WorkstationKey $keys): KeyPair
     {
         try {
             return $keys->current() ?? $keys->generate();
         } catch (EncryptionException) {
-            $this->components->warn(WorkstationKey::ENV.' est illisible : une nouvelle clé de chiffrement sera générée.');
+            $this->components->warn(WorkstationKey::ENV.' is unreadable: a new encryption key will be generated.');
 
             return $keys->generate();
         }
     }
 
     /**
-     * Un environnement de test garde sa clé secrète X-Wing : elle ouvre les versions
-     * chiffrées de bout en bout. Une source n'en a pas besoin, elle ne la garde pas.
+     * A test environment keeps its X-Wing secret key: it opens end-to-end encrypted
+     * snapshots. A source does not need it, so it does not keep it.
      */
     private function saveEncryptionKey(WorkstationKey $keys, KeyPair $keyPair): void
     {
@@ -121,12 +121,12 @@ class PairCommand extends Command
 
         $keys->save($keyPair);
 
-        $this->components->info('Clé de chiffrement de ce poste enregistrée ('.WorkstationKey::ENV.' dans .env) et déclarée à anonito. Elle ne quitte jamais ce poste.');
+        $this->components->info('Encryption key of this workstation saved ('.WorkstationKey::ENV.' in .env) and declared to anonito. It never leaves this workstation.');
     }
 
     /**
-     * Interroge anonito jusqu'à l'approbation. Le poste d'un membre attend ensuite l'accord
-     * d'un propriétaire (jusqu'à 24 h) : on interroge alors moins souvent.
+     * Polls anonito until approval. A member's workstation then waits for an owner's
+     * approval (up to 24 hours): polling becomes less frequent.
      *
      * @return array{token: string, environment: array<string, mixed>}|null
      */
@@ -151,7 +151,7 @@ class PairCommand extends Command
 
             if ($status['status'] === 'awaiting_approval') {
                 if (! $announced) {
-                    $this->components->info('Demande envoyée : un propriétaire du compte doit l\'approuver (il est prévenu par courriel). Laissez cette commande ouverte.');
+                    $this->components->info('Request sent: an account owner must approve it (they are notified by email). Leave this command running.');
                     $announced = true;
                 }
 
@@ -163,11 +163,11 @@ class PairCommand extends Command
             if ($status['status'] !== 'pending') {
                 $this->components->error(match ($status['status']) {
                     'expired' => $announced
-                        ? 'Aucun propriétaire n\'a approuvé la demande à temps : relancez la commande.'
-                        : 'Le code a expiré sans être approuvé : relancez la commande.',
-                    'refused' => 'Un propriétaire a refusé la demande de ce poste.',
-                    'claimed' => 'Ce code a déjà servi : relancez la commande.',
-                    default => 'Appariement interrompu ('.$status['status'].').',
+                        ? 'No owner approved the request in time: run the command again.'
+                        : 'The code expired before being approved: run the command again.',
+                    'refused' => 'An owner refused the request from this workstation.',
+                    'claimed' => 'This code has already been used: run the command again.',
+                    default => 'Pairing interrupted ('.$status['status'].').',
                 });
 
                 return null;
@@ -178,8 +178,8 @@ class PairCommand extends Command
     }
 
     /**
-     * La clé n'est générée qu'une fois : la changer rend toutes les valeurs pseudonymisées
-     * différentes (la synchronisation suivante renvoie tout).
+     * The key is generated only once: changing it makes every pseudonymized value
+     * different (the next sync sends everything again).
      */
     private function ensurePseudonymizationKey(EnvironmentFile $env): void
     {
@@ -189,7 +189,7 @@ class PairCommand extends Command
 
         $env->set('ANONITO_KEY', 'base64:'.base64_encode(random_bytes(32)));
 
-        $this->components->warn('Clé de pseudonymisation générée (ANONITO_KEY dans .env). Sauvegardez-la avec vos autres secrets : elle ne quitte jamais ce serveur et anonito ne peut pas la retrouver.');
+        $this->components->warn('Pseudonymization key generated (ANONITO_KEY in .env). Back it up with your other secrets: it never leaves this server and anonito cannot recover it.');
     }
 
     private function applicationUrl(): ?string

@@ -14,8 +14,8 @@ beforeEach(function (): void {
         $table->string('email')->unique();
         $table->string('first_name');
         $table->string('last_name')->nullable();
-        // PostgreSQL 17 n'a que des colonnes générées stockées, et concat() n'y est pas
-        // immuable ; MySQL lit || comme un OU logique.
+        // PostgreSQL 17 only has stored generated columns, and concat() is not immutable
+        // there; MySQL reads || as a logical OR.
         match (Schema::getConnection()->getDriverName()) {
             'sqlite' => $table->string('full_name')->nullable()->virtualAs("first_name || ' ' || last_name"),
             'pgsql' => $table->string('full_name')->nullable()->storedAs("first_name || ' ' || last_name"),
@@ -53,7 +53,7 @@ it('reads tables, columns and primary keys, never generated columns nor ignored 
 
 it('estimates the row count from the engine statistics on MySQL and MariaDB', function (): void {
     if (! in_array(Schema::getConnection()->getDriverName(), ['mysql', 'mariadb'], true)) {
-        $this->markTestSkipped('Estimation propre à MySQL et MariaDB.');
+        $this->markTestSkipped('Estimate specific to MySQL and MariaDB.');
     }
 
     $tables = collect(resolve(SchemaReader::class)->tables())->keyBy('name');
@@ -64,12 +64,12 @@ it('estimates the row count from the engine statistics on MySQL and MariaDB', fu
 
 it('estimates the row count from the PostgreSQL statistics, once the table was analyzed', function (): void {
     if (Schema::getConnection()->getDriverName() !== 'pgsql') {
-        $this->markTestSkipped('Estimation propre à PostgreSQL.');
+        $this->markTestSkipped('Estimate specific to PostgreSQL.');
     }
 
     Schema::getConnection()->table('users')->insert([
-        ['email' => 'a@exemple.test', 'first_name' => 'A'],
-        ['email' => 'b@exemple.test', 'first_name' => 'B'],
+        ['email' => 'a@example.test', 'first_name' => 'A'],
+        ['email' => 'b@example.test', 'first_name' => 'B'],
     ]);
     Schema::getConnection()->statement('analyze users');
 
@@ -80,7 +80,7 @@ it('estimates the row count from the PostgreSQL statistics, once the table was a
 });
 
 it('declares the structure to anonito, without any row', function (): void {
-    Schema::getConnection()->table('users')->insert(['email' => 'vraie@personne.test', 'first_name' => 'Vraie']);
+    Schema::getConnection()->table('users')->insert(['email' => 'real@person.test', 'first_name' => 'Real']);
 
     Http::fake([
         'anonito.test/api/v1/schema' => Http::response(['data' => [
@@ -91,8 +91,8 @@ it('declares the structure to anonito, without any row', function (): void {
     ]);
 
     $this->artisan('anonito:schema')
-        ->expectsOutputToContain('Schéma déclaré')
-        ->expectsOutputToContain('restent exclues')
+        ->expectsOutputToContain('Schema declared')
+        ->expectsOutputToContain('stay excluded')
         ->assertSuccessful();
 
     Http::assertSent(function (Request $request): bool {
@@ -100,7 +100,7 @@ it('declares the structure to anonito, without any row', function (): void {
 
         return $request->method() === 'POST'
             && $users['primary_key'] === ['id']
-            && ! str_contains($request->body(), 'vraie@personne.test');
+            && ! str_contains($request->body(), 'real@person.test');
     });
 });
 

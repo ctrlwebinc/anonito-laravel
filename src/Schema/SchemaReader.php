@@ -9,13 +9,13 @@ use Illuminate\Database\ConnectionResolverInterface;
 use Throwable;
 
 /**
- * Lit la structure de la base source (tables, colonnes, clé primaire), sans jamais lire une
- * donnée. Les colonnes générées sont ignorées : la base les recalcule à la restauration.
+ * Reads the structure of the source database (tables, columns, primary key) without ever
+ * reading any data. Generated columns are skipped: the database recomputes them on restore.
  */
 class SchemaReader
 {
     /**
-     * @param  list<string>  $ignoredTables  tables jamais déclarées (motifs `*` permis)
+     * @param  list<string>  $ignoredTables  tables never declared (`*` patterns allowed)
      */
     public function __construct(
         private readonly ConnectionResolverInterface $connections,
@@ -109,8 +109,7 @@ class SchemaReader
     }
 
     /**
-     * Estimation du nombre de lignes tirée des statistiques du moteur, sans compter les
-     * lignes.
+     * Row count estimate taken from the engine's statistics, without counting the rows.
      *
      * @return array<string, int>
      */
@@ -124,8 +123,8 @@ class SchemaReader
     }
 
     /**
-     * `pg_class.reltuples` du schéma courant ; -1 tant que la table n'a jamais été analysée
-     * (PostgreSQL 14+), auquel cas on ne donne pas d'estimation.
+     * `pg_class.reltuples` of the current schema; -1 as long as the table has never been
+     * analyzed (PostgreSQL 14+), in which case no estimate is given.
      *
      * @return array<string, int>
      */
@@ -152,8 +151,8 @@ class SchemaReader
     private function mysqlRowEstimates(Connection $connection): array
     {
         try {
-            // Alias explicites : MySQL 8 renvoie les colonnes d'information_schema en
-            // majuscules (TABLE_NAME), que pluck('table_name') ne trouverait pas.
+            // Explicit aliases: MySQL 8 returns information_schema columns in uppercase
+            // (TABLE_NAME), which pluck('table_name') would not find.
             return $connection->table('information_schema.tables')
                 ->where('table_schema', $connection->getDatabaseName())
                 ->select(['table_name as anonito_table', 'table_rows as anonito_rows'])

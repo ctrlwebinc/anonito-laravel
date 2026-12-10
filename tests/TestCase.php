@@ -10,10 +10,10 @@ use Illuminate\Support\Facades\Schema;
 use Orchestra\Testbench\TestCase as Orchestra;
 
 /**
- * Base des tests du package. Par défaut sur SQLite en mémoire ; `DB_CONNECTION=mysql` (et
- * `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`) les fait tourner sur MySQL ou
- * MariaDB, comme en CI. Les tests créent leurs tables eux-mêmes : sur une vraie base, on les
- * efface avant chaque test.
+ * Base class of the package tests. Uses in-memory SQLite by default; `DB_CONNECTION=mysql`
+ * (with `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`) runs them on MySQL or
+ * MariaDB, as in CI. Tests create their own tables: on a real database, they are dropped
+ * before each test.
  */
 abstract class TestCase extends Orchestra
 {

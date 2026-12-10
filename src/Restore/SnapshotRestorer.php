@@ -13,10 +13,10 @@ use Ctrlweb\Anonito\Snapshot\ChunkStore;
 use Illuminate\Database\Connection;
 
 /**
- * Restaure une version anonymisée dans la base locale (poste ou serveur de test) : ne
- * télécharge que les blocs absents du cache, vérifie l'empreinte SHA-256 de chacun, puis
- * vide et remplit les tables de la version, clés étrangères suspendues (voir
- * TableReplacer). Les tables locales absentes de la version ne sont pas touchées.
+ * Restores an anonymized snapshot into the local database (workstation or test server):
+ * downloads only the chunks missing from the cache, checks the SHA-256 hash of each one,
+ * then empties and fills the snapshot's tables with foreign keys suspended (see
+ * TableReplacer). Local tables missing from the snapshot are left untouched.
  */
 class SnapshotRestorer
 {
@@ -30,20 +30,20 @@ class SnapshotRestorer
     ) {}
 
     /**
-     * @param  array<string, mixed>  $snapshot  version avec son manifeste (`GET snapshots/{id}`)
-     * @param  list<string>  $onlyTables  sous-ensemble à restaurer (vide : toutes)
+     * @param  array<string, mixed>  $snapshot  snapshot with its manifest (`GET snapshots/{id}`)
+     * @param  list<string>  $onlyTables  subset to restore (empty: all of them)
      * @param  callable(string $message): void  $output
-     * @param  ChunkCipher|null  $cipher  clé des blocs d'une version chiffrée de bout en bout
+     * @param  ChunkCipher|null  $cipher  chunk key of an end-to-end encrypted snapshot
      * @return array{tables: list<string>, rows: int}
      */
     public function restore(array $snapshot, array $onlyTables, callable $output, ?ChunkCipher $cipher = null): array
     {
         if (($snapshot['format'] ?? null) !== ChunkCodec::FORMAT) {
-            throw new RestoreFailure('Format de version non pris en charge ('.json_encode($snapshot['format'] ?? null).') : mettez à jour ctrlwebinc/anonito.');
+            throw new RestoreFailure('Unsupported snapshot format ('.json_encode($snapshot['format'] ?? null).'): update ctrlwebinc/anonito.');
         }
 
         if (($snapshot['encryption'] ?? null) === 'end_to_end' && ! $cipher instanceof ChunkCipher) {
-            throw new RestoreFailure('Cette version est chiffrée de bout en bout : la clé de ce poste est nécessaire pour la lire.');
+            throw new RestoreFailure('This snapshot is end-to-end encrypted: this workstation\'s key is required to read it.');
         }
 
         $tables = $this->selectTables($snapshot, $onlyTables);
@@ -60,7 +60,7 @@ class SnapshotRestorer
             if ($builder->hasTable($table['name'])) {
                 $present[] = $table;
             } else {
-                $output(sprintf('%s : absente de la base locale (migrations à jour ?), ignorée.', $table['name']));
+                $output(sprintf('%s: missing from the local database (migrations up to date?), skipped.', $table['name']));
             }
         }
 
@@ -71,7 +71,7 @@ class SnapshotRestorer
             foreach ($present as $table) {
                 $rows = $this->restoreTable($table, $output, $cipher);
                 $total += $rows;
-                $output(sprintf('%s : %d ligne(s).', $table['name'], $rows));
+                $output(sprintf('%s: %d row(s).', $table['name'], $rows));
             }
         });
 
@@ -95,7 +95,7 @@ class SnapshotRestorer
         $unknown = array_diff($onlyTables, array_column($tables, 'name'));
 
         if ($unknown !== []) {
-            throw new RestoreFailure('Table(s) absente(s) de cette version : '.implode(', ', $unknown).'.');
+            throw new RestoreFailure('Table(s) missing from this snapshot: '.implode(', ', $unknown).'.');
         }
 
         return array_values(array_filter($tables, fn (array $table): bool => in_array($table['name'], $onlyTables, true)));
@@ -116,20 +116,20 @@ class SnapshotRestorer
         }
 
         $missing = array_values(array_filter(array_keys($hashes), fn (string $hash): bool => ! $this->cache->has($hash)));
-        $output(sprintf('%d bloc(s) dans la version, %d à télécharger.', count($hashes), count($missing)));
+        $output(sprintf('%d chunk(s) in the snapshot, %d to download.', count($hashes), count($missing)));
 
         foreach (array_chunk($missing, self::URL_BATCH) as $batch) {
             $response = $this->client->chunkUrls($snapshotId, $batch);
 
             if ($response['unknown'] !== []) {
-                throw new RestoreFailure(count($response['unknown']).' bloc(s) introuvable(s) chez anonito : la version a peut-être été supprimée.');
+                throw new RestoreFailure(count($response['unknown']).' chunk(s) not found on anonito: the snapshot may have been deleted.');
             }
 
             foreach ($response['urls'] as $hash => $url) {
                 $bytes = $this->client->downloadChunk($url);
 
                 if (! hash_equals($hash, hash('sha256', $bytes))) {
-                    throw new RestoreFailure('Bloc corrompu (empreinte SHA-256 différente) : '.$hash);
+                    throw new RestoreFailure('Corrupted chunk (SHA-256 hash mismatch): '.$hash);
                 }
 
                 $this->cache->put($bytes);
@@ -138,8 +138,8 @@ class SnapshotRestorer
     }
 
     /**
-     * Déchiffre le premier bloc avant de vider la moindre table : une mauvaise clé laisse
-     * la base locale intacte.
+     * Decrypts the first chunk before emptying any table: a wrong key leaves the local
+     * database untouched.
      *
      * @param  list<array{name: string, columns: list<string>, chunks: list<array{hash: string}>}>  $tables
      */
@@ -155,8 +155,8 @@ class SnapshotRestorer
     }
 
     /**
-     * Octets compressés d'un bloc du cache, déchiffrés s'il le faut. Le cache garde les
-     * blocs tels que reçus : chiffrés en bout en bout.
+     * Compressed bytes of a cached chunk, decrypted if needed. The cache keeps chunks as
+     * received: end-to-end encrypted.
      */
     private function open(string $hash, ?ChunkCipher $cipher): string
     {
@@ -164,7 +164,7 @@ class SnapshotRestorer
 
         if (! $cipher instanceof ChunkCipher) {
             if (ChunkCipher::isEncrypted($bytes)) {
-                throw new RestoreFailure('Bloc chiffré de bout en bout dans une version qui ne l\'annonce pas : '.$hash);
+                throw new RestoreFailure('End-to-end encrypted chunk in a snapshot that does not declare it: '.$hash);
             }
 
             return $bytes;
@@ -195,7 +195,7 @@ class SnapshotRestorer
         $dropped = array_diff($table['columns'], $kept);
 
         if ($dropped !== []) {
-            $output(sprintf('%s : colonne(s) absente(s) en local, ignorée(s) : %s.', $table['name'], implode(', ', $dropped)));
+            $output(sprintf('%s: column(s) missing locally, skipped: %s.', $table['name'], implode(', ', $dropped)));
         }
 
         $positions = array_flip($table['columns']);
@@ -207,8 +207,8 @@ class SnapshotRestorer
             }
         }
 
-        // PostgreSQL refuse des octets bruts dans un paramètre texte : une colonne bytea reçoit
-        // sa forme hexadécimale (\x…), qu'il accepte en entrée.
+        // PostgreSQL rejects raw bytes in a text parameter: a bytea column receives its
+        // hexadecimal form (\x…), which it accepts as input.
         $binary = $this->connection->getDriverName() === 'pgsql'
             ? array_keys(array_filter($local, fn (array $column): bool => $column['type'] === 'bytea'))
             : [];

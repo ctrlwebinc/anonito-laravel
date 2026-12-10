@@ -7,8 +7,8 @@ namespace Ctrlweb\Anonito\Snapshot;
 use RuntimeException;
 
 /**
- * Blocs sur le disque local, rangés par empreinte : blocs à envoyer (source) ou cache des
- * blocs téléchargés (poste de test). Un bloc est immuable : une empreinte, un contenu.
+ * Chunks on the local disk, stored by hash: chunks to upload (source) or cache of
+ * downloaded chunks (test workstation). A chunk is immutable: one hash, one content.
  */
 final class ChunkStore
 {
@@ -26,7 +26,7 @@ final class ChunkStore
             if (file_put_contents($temporary, $bytes) === false || ! rename($temporary, $path)) {
                 @unlink($temporary);
 
-                throw new RuntimeException('Écriture du bloc impossible dans '.$this->directory.'.');
+                throw new RuntimeException('Unable to write the chunk to '.$this->directory.'.');
             }
         }
 
@@ -43,7 +43,7 @@ final class ChunkStore
         $bytes = @file_get_contents($this->path($hash));
 
         if ($bytes === false) {
-            throw new RuntimeException('Bloc absent du cache local : '.$hash);
+            throw new RuntimeException('Chunk missing from the local cache: '.$hash);
         }
 
         return $bytes;
@@ -55,7 +55,7 @@ final class ChunkStore
     }
 
     /**
-     * Efface tous les blocs du dossier.
+     * Deletes every chunk in the directory.
      */
     public function purge(): void
     {
@@ -79,7 +79,7 @@ final class ChunkStore
     private function path(string $hash): string
     {
         if (preg_match('/^[a-f0-9]{64}$/', $hash) !== 1) {
-            throw new RuntimeException('Empreinte de bloc invalide.');
+            throw new RuntimeException('Invalid chunk hash.');
         }
 
         return $this->directory.'/'.substr($hash, 0, 2).'/'.$hash;
@@ -88,7 +88,7 @@ final class ChunkStore
     private function ensureDirectory(string $directory): void
     {
         if (! is_dir($directory) && ! @mkdir($directory, 0700, true) && ! is_dir($directory)) {
-            throw new RuntimeException('Création du dossier impossible : '.$directory);
+            throw new RuntimeException('Unable to create the directory: '.$directory);
         }
     }
 }

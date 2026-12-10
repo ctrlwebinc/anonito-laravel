@@ -17,21 +17,21 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Faux service anonito : répond aux appels d'une synchronisation et garde ce qu'il reçoit.
+ * Fake anonito service: answers the calls of a sync and keeps what it receives.
  */
 final class FakeAnonito
 {
     /** @var array<string, mixed>|null */
     public ?array $manifest = null;
 
-    /** @var array<string, string> octets reçus par empreinte */
+    /** @var array<string, string> bytes received by hash */
     public array $chunks = [];
 
     public ?string $failure = null;
 
     public bool $committed = false;
 
-    /** @var list<string>|null empreintes à demander (null : toutes) */
+    /** @var list<string>|null hashes to ask for (null: all of them) */
     public ?array $missing = null;
 
     public string $encryption = 'server_side';
@@ -41,7 +41,7 @@ final class FakeAnonito
     /** @var list<array{environment_id: int, name: string, public_key: string}> */
     public array $recipients = [];
 
-    /** Clé des blocs, pour relire des blocs chiffrés de bout en bout. */
+    /** Chunk key, to read back end-to-end encrypted chunks. */
     public ?ChunkCipher $cipher = null;
 
     /**
@@ -60,7 +60,7 @@ final class FakeAnonito
                     : Http::response(['data' => ['id' => $this->pendingSync, 'status' => 'running', 'rules_version' => 3]]),
                 $path === '/api/v1/environment' => Http::response(['data' => [
                     'name' => 'Production', 'role' => 'source',
-                    'application' => ['name' => 'Boutique', 'snapshot_encryption' => $this->encryption],
+                    'application' => ['name' => 'Shop', 'snapshot_encryption' => $this->encryption],
                 ]]),
                 $path === '/api/v1/recipients' => Http::response(['data' => $this->recipients]),
                 $path === '/api/v1/schema' => Http::response(['data' => ['tables' => 3, 'columns' => 9, 'changed' => false]]),
@@ -70,7 +70,7 @@ final class FakeAnonito
                 str_ends_with($path, '/snapshot') => $this->receiveManifest($request),
                 str_contains($path, '/chunks/') => $this->receiveChunk($request, $path),
                 str_ends_with($path, '/commit') => $this->commit(),
-                default => Http::response(['message' => 'Route inconnue du faux service : '.$path], 500),
+                default => Http::response(['message' => 'Route unknown to the fake service: '.$path], 500),
             };
         });
     }
@@ -181,10 +181,10 @@ beforeEach(function (): void {
 
     foreach (range(1, 60) as $i) {
         DB::table('users')->insert([
-            'email' => "client{$i}@vraie-entreprise.ca",
-            'name' => "Client Réel {$i}",
+            'email' => "client{$i}@real-company.ca",
+            'name' => "Real Client {$i}",
             'password' => '$2y$12$realhash'.$i,
-            'notes' => "Note confidentielle {$i}",
+            'notes' => "Confidential note {$i}",
         ]);
         DB::table('orders')->insert(['user_id' => $i, 'total' => $i * 10]);
     }
@@ -192,7 +192,7 @@ beforeEach(function (): void {
     DB::table('sessions')->insert(['id' => 'abc', 'payload' => 'secret-session']);
 });
 
-it('anonymizes on site, sends the manifest, then the chunks, and commits the version', function (): void {
+it('anonymizes on site, sends the manifest, then the chunks, and commits the snapshot', function (): void {
     $anonito = new FakeAnonito(shopRules());
     $anonito->install();
 
@@ -214,10 +214,10 @@ it('anonymizes on site, sends the manifest, then the chunks, and commits the ver
         ->and($users[0][0])->toBe(1)
         ->and($users[0][1])->toEndWith('@example.com')
         ->and($users[0][3])->toBe('$2y$12$test')
-        ->and($everything)->not->toContain('vraie-entreprise')
-        ->not->toContain('Client Réel')
+        ->and($everything)->not->toContain('real-company')
+        ->not->toContain('Real Client')
         ->not->toContain('realhash')
-        ->not->toContain('Note confidentielle')
+        ->not->toContain('Confidential note')
         ->not->toContain('secret-session')
         ->and(array_slice($anonito->rows('orders')[4], 0, 2))->toBe([5, 5])
         ->and((float) $anonito->rows('orders')[4][2])->toBe(50.0);
@@ -264,8 +264,8 @@ it('fails the sync with a message that carries no data', function (): void {
     $this->artisan('anonito:sync')->assertFailed();
 
     expect($anonito->committed)->toBeFalse()
-        ->and($anonito->failure)->toContain('voir le journal du serveur source')
-        ->and($anonito->failure)->not->toContain('Note confidentielle');
+        ->and($anonito->failure)->toContain('see the source server log')
+        ->and($anonito->failure)->not->toContain('Confidential note');
 });
 
 /**
@@ -273,7 +273,7 @@ it('fails the sync with a message that carries no data', function (): void {
  */
 function recipient(int $id, KeyPair $keyPair): array
 {
-    return ['environment_id' => $id, 'name' => 'Poste '.$id, 'public_key' => PublicKeyFormat::encode($keyPair->publicKey)];
+    return ['environment_id' => $id, 'name' => 'Workstation '.$id, 'public_key' => PublicKeyFormat::encode($keyPair->publicKey)];
 }
 
 it('encrypts the chunks end to end and wraps the key for each test environment', function (): void {
@@ -303,7 +303,7 @@ it('encrypts the chunks end to end and wraps the key for each test environment',
         ->and($anonito->rows('users')[0][1])->toEndWith('@example.com');
 });
 
-it('keeps the chunk hashes from one end-to-end version to the next', function (): void {
+it('keeps the chunk hashes from one end-to-end snapshot to the next', function (): void {
     $kem = new PhpXWing;
     $anonito = new FakeAnonito(shopRules());
     $anonito->encryption = 'end_to_end';
@@ -334,7 +334,7 @@ it('changes the chunk key when a test environment loses access', function (): vo
 
     $anonito->recipients = [$anonito->recipients[1]];
     $this->artisan('anonito:sync')
-        ->expectsOutputToContain('Nouvelle clé de chiffrement')
+        ->expectsOutputToContain('New chunk encryption key')
         ->assertSuccessful();
 
     $hash = $anonito->hashes('users')[0];
@@ -350,7 +350,7 @@ it('fails an end-to-end sync when no test environment has declared its key', fun
 
     $this->artisan('anonito:sync')->assertFailed();
 
-    expect($anonito->failure)->toContain('clé publique')
+    expect($anonito->failure)->toContain('public key')
         ->and($anonito->manifest)->toBeNull();
 });
 
@@ -370,7 +370,7 @@ it('does nothing when no sync is pending', function (): void {
     $anonito->install();
 
     $this->artisan('anonito:sync')
-        ->expectsOutputToContain('Aucune synchronisation')
+        ->expectsOutputToContain('No pending sync')
         ->assertSuccessful();
 });
 

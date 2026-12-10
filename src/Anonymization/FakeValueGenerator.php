@@ -9,10 +9,10 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * Fausses valeurs réalistes et déterministes (types de `FakeValueType` côté anonito).
- * Domaines réservés partout : courriels et URL en example.com, téléphones en 555-01xx,
- * adresses IP des blocs de documentation (RFC 5737). Ajouter un type exige le même ajout
- * dans l'extension WordPress et dans anonito.
+ * Realistic, deterministic fake values (the `FakeValueType` types on the anonito side).
+ * Reserved ranges everywhere: emails and URLs on example.com, phone numbers in 555-01xx,
+ * IP addresses from the documentation blocks (RFC 5737). Adding a type requires the same
+ * addition in the WordPress plugin and in anonito.
  */
 final class FakeValueGenerator
 {
@@ -55,7 +55,7 @@ final class FakeValueGenerator
     ];
 
     /**
-     * @param  string  $type  valeur de FakeValueType
+     * @param  string  $type  a FakeValueType value
      */
     public function generate(string $type, Seed $seed, string $original): string
     {
@@ -94,7 +94,7 @@ final class FakeValueGenerator
     }
 
     /**
-     * Code postal canadien plausible (lettres excluant D, F, I, O, Q, U).
+     * Plausible Canadian postal code (letters excluding D, F, I, O, Q, U).
      */
     private function postalCode(Seed $seed): string
     {
@@ -105,7 +105,7 @@ final class FakeValueGenerator
     }
 
     /**
-     * Décale la date d'origine d'au plus six mois (garde le format), ou en tire une.
+     * Shifts the original date by at most six months (keeping its format), or draws one.
      */
     private function date(Seed $seed, string $original): string
     {
@@ -127,7 +127,7 @@ final class FakeValueGenerator
     }
 
     /**
-     * Texte de remplissage d'une longueur voisine de l'original (sans rien en garder).
+     * Filler text of a length close to the original (keeping nothing from it).
      */
     private function text(Seed $seed, int $length): string
     {

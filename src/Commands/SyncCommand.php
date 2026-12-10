@@ -11,19 +11,19 @@ use Illuminate\Console\Command;
 use Throwable;
 
 /**
- * (Source) Réclame la synchronisation déposée par anonito et l'exécute. Planifiée toutes
- * les cinq minutes par le package : sans synchronisation en attente, un seul appel léger.
+ * (Source) Claims the sync queued by anonito and runs it. Scheduled every five minutes by
+ * the package: with no pending sync, a single lightweight call.
  */
 class SyncCommand extends Command
 {
-    protected $signature = 'anonito:sync {--request : Demander d\'abord une synchronisation manuelle (quota du forfait)}';
+    protected $signature = 'anonito:sync {--request : Request a manual sync first (counts against the plan quota)}';
 
-    protected $description = '(Source) Exécute la synchronisation en attente : extraction, anonymisation et envoi';
+    protected $description = '(Source) Run the pending sync: extraction, anonymization and upload';
 
     public function handle(AnonitoClient $client): int
     {
         if (! filled(config('anonito.key'))) {
-            $this->components->error('ANONITO_KEY est absente : ce serveur n\'est pas une source appariée (php artisan anonito:pair).');
+            $this->components->error('ANONITO_KEY is missing: this server is not a paired source (php artisan anonito:pair).');
 
             return self::FAILURE;
         }
@@ -40,13 +40,13 @@ class SyncCommand extends Command
 
             return self::FAILURE;
         } catch (Throwable $exception) {
-            $this->components->error('Synchronisation en échec : '.$exception->getMessage());
+            $this->components->error('Sync failed: '.$exception->getMessage());
 
             return self::FAILURE;
         }
 
         if ($sync === null) {
-            $this->components->info('Aucune synchronisation en attente.');
+            $this->components->info('No pending sync.');
         }
 
         return self::SUCCESS;

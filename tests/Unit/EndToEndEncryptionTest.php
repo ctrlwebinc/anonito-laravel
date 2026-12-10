@@ -27,13 +27,13 @@ it('encrypts chunks deterministically so that unchanged chunks keep their hash',
 
 it('refuses a tampered chunk or the wrong key', function (): void {
     $cipher = new ChunkCipher(str_repeat('k', 32));
-    $encrypted = $cipher->encrypt('bloc');
+    $encrypted = $cipher->encrypt('chunk');
     $tampered = substr($encrypted, 0, -1).chr(ord($encrypted[-1]) ^ 1);
 
     expect(fn () => $cipher->decrypt($tampered))->toThrow(EncryptionException::class)
         ->and(fn () => (new ChunkCipher(str_repeat('l', 32)))->decrypt($encrypted))->toThrow(EncryptionException::class)
-        ->and(fn () => $cipher->decrypt('pas chiffré'))->toThrow(EncryptionException::class)
-        ->and(fn () => new ChunkCipher('court'))->toThrow(EncryptionException::class);
+        ->and(fn () => $cipher->decrypt('not encrypted'))->toThrow(EncryptionException::class)
+        ->and(fn () => new ChunkCipher('short'))->toThrow(EncryptionException::class);
 });
 
 it('wraps the content key for a recipient only', function (): void {
@@ -50,8 +50,8 @@ it('wraps the content key for a recipient only', function (): void {
         ->and($wrapper->wrap($contentKey, $recipient->publicKey))->not->toBe($wrapped)
         ->and($wrapper->unwrap($wrapped, $recipient->secretKey))->toBe($contentKey)
         ->and(fn () => $wrapper->unwrap($wrapped, $other->secretKey))->toThrow(EncryptionException::class)
-        ->and(fn () => $wrapper->unwrap('xwing1:'.base64_encode('court'), $recipient->secretKey))->toThrow(EncryptionException::class)
-        ->and(fn () => $wrapper->wrap('court', $recipient->publicKey))->toThrow(EncryptionException::class);
+        ->and(fn () => $wrapper->unwrap('xwing1:'.base64_encode('short'), $recipient->secretKey))->toThrow(EncryptionException::class)
+        ->and(fn () => $wrapper->wrap('short', $recipient->publicKey))->toThrow(EncryptionException::class);
 });
 
 it('keeps the content key while recipients are only added, and rotates it when one leaves', function (): void {

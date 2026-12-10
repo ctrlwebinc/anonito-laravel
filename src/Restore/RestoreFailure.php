@@ -7,6 +7,6 @@ namespace Ctrlweb\Anonito\Restore;
 use RuntimeException;
 
 /**
- * Restauration impossible (version illisible, bloc corrompu, poste non autorisé…).
+ * Restore impossible (unreadable snapshot, corrupted chunk, unauthorized workstation…).
  */
 final class RestoreFailure extends RuntimeException {}

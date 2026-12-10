@@ -75,7 +75,7 @@ it('depends on the pseudonymization key', function (): void {
 });
 
 it('produces every fake type', function (string $type, string $pattern): void {
-    expect((string) $this->anonymizer->apply(rule('fake', ['fake_type' => $type]), 'Valeur réelle 2024-03-15'))->toMatch($pattern);
+    expect((string) $this->anonymizer->apply(rule('fake', ['fake_type' => $type]), 'Real value 2024-03-15'))->toMatch($pattern);
 })->with([
     ['name', '/^\S+ \S+$/u'],
     ['first_name', '/^\S+$/u'],

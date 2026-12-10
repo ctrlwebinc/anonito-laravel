@@ -24,11 +24,11 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * Exécute une synchronisation réclamée (source) : déclare le schéma, lit les règles,
- * extrait et anonymise chaque table en blocs, envoie le manifeste, puis seulement les blocs
- * qu'anonito n'a pas encore, et valide la version. En cas d'erreur, la synchronisation est
- * fermée en échec avec un message générique : le détail (qui peut contenir des données,
- * comme une erreur SQL) reste dans le journal de ce serveur.
+ * Runs a claimed sync (source): declares the schema, reads the rules, extracts and
+ * anonymizes each table into chunks, sends the manifest, then only the chunks anonito does
+ * not have yet, and commits the snapshot. On error, the sync is closed as failed with a
+ * generic message: the details (which may contain data, such as an SQL error) stay in this
+ * server's log.
  */
 class SyncRunner
 {
@@ -46,10 +46,10 @@ class SyncRunner
     ) {}
 
     /**
-     * Réclame et exécute la synchronisation en attente, s'il y en a une.
+     * Claims and runs the pending sync, if there is one.
      *
      * @param  (callable(string $message): void)|null  $output
-     * @return array<string, mixed>|null la synchronisation traitée, ou null s'il n'y avait rien
+     * @return array<string, mixed>|null the processed sync, or null if there was nothing to do
      */
     public function runPending(?callable $output = null): ?array
     {
@@ -81,7 +81,7 @@ class SyncRunner
 
             $tables = $this->schema->tables();
             $this->client->declareSchema(array_map(fn (TableSchema $table): array => $table->toArray(), $tables));
-            $this->client->reportProgress($syncId, 2, 'Schéma déclaré');
+            $this->client->reportProgress($syncId, 2, 'Schema declared');
 
             $rules = RuleSet::fromArray($this->client->rules());
             $manifestTables = $this->extract($syncId, $rules, $tables, $store, $output, $encryption['cipher'] ?? null);
@@ -97,20 +97,20 @@ class SyncRunner
             $response = $this->client->sendManifest($syncId, $manifest);
             $snapshotId = (int) ($response['snapshot']['id'] ?? 0);
             $missing = $response['missing'];
-            $output(sprintf('Manifeste envoyé : %d bloc(s) à transmettre.', count($missing)));
+            $output(sprintf('Manifest sent: %d chunk(s) to upload.', count($missing)));
 
             foreach ($missing as $index => $hash) {
                 $this->client->putChunk($snapshotId, $hash, $store->get($hash));
 
                 if ($index % 20 === 19) {
-                    $this->client->reportProgress($syncId, 80 + (int) (19 * ($index + 1) / max(1, count($missing))), 'Envoi des blocs');
+                    $this->client->reportProgress($syncId, 80 + (int) (19 * ($index + 1) / max(1, count($missing))), 'Uploading chunks');
                 }
             }
 
             $this->client->commitSnapshot($snapshotId);
-            $output('Version validée.');
+            $output('Snapshot committed.');
         } catch (Throwable $exception) {
-            $this->logger->error('anonito : synchronisation '.$syncId.' en échec', ['exception' => $exception]);
+            $this->logger->error('anonito: sync '.$syncId.' failed', ['exception' => $exception]);
             $this->failQuietly($syncId, $exception);
 
             throw $exception;
@@ -120,8 +120,8 @@ class SyncRunner
     }
 
     /**
-     * Chiffrement de bout en bout : la clé des blocs de l'époque en cours, enveloppée pour
-     * chaque environnement de test qui a déclaré sa clé publique.
+     * End-to-end encryption: the chunk key of the current epoch, wrapped for each test
+     * environment that has declared its public key.
      *
      * @param  callable(string $message): void  $output
      * @return array{cipher: ChunkCipher, wrapped_keys: list<array{environment_id: int, key: string}>}
@@ -131,14 +131,14 @@ class SyncRunner
         $recipients = $this->client->recipients();
 
         if ($recipients === []) {
-            throw new SyncFailure("Chiffrement de bout en bout : aucun environnement de test n'a encore déclaré sa clé publique (php artisan anonito:pair ou anonito:pull sur le poste).");
+            throw new SyncFailure('End-to-end encryption: no test environment has declared its public key yet (php artisan anonito:pair or anonito:pull on the workstation).');
         }
 
         $epoch = new ContentKeyEpoch($this->workDirectory.'/encryption.json', $this->pseudonymizer);
         $contentKey = $epoch->keyFor(array_map(fn (array $recipient): int => (int) $recipient['environment_id'], $recipients));
 
         if ($contentKey['rotated']) {
-            $output('Nouvelle clé de chiffrement des blocs : cette version est envoyée en entier.');
+            $output('New chunk encryption key: this snapshot is uploaded in full.');
         }
 
         $wrappedKeys = array_map(fn (array $recipient): array => [
@@ -146,7 +146,7 @@ class SyncRunner
             'key' => $this->keyWrapper->wrap($contentKey['key'], PublicKeyFormat::decode($recipient['public_key'])),
         ], $recipients);
 
-        $output(sprintf('Chiffrement de bout en bout pour %d environnement(s) de test.', count($wrappedKeys)));
+        $output(sprintf('End-to-end encryption for %d test environment(s).', count($wrappedKeys)));
 
         return ['cipher' => new ChunkCipher($contentKey['key']), 'wrapped_keys' => $wrappedKeys];
     }
@@ -189,7 +189,7 @@ class SyncRunner
                 'chunks' => array_map(fn (Chunk $chunk): array => $chunk->toArray(), $result['chunks']),
             ];
 
-            $output(sprintf('%s : %d ligne(s), %d bloc(s).', $table->name, $result['rows'], count($result['chunks'])));
+            $output(sprintf('%s: %d row(s), %d chunk(s).', $table->name, $result['rows'], count($result['chunks'])));
             $this->client->reportProgress($syncId, 5 + (int) (70 * ($position + 1) / max(1, count($tables))), 'Extraction');
         }
 
@@ -197,8 +197,7 @@ class SyncRunner
     }
 
     /**
-     * Tables à extraire, limitées aux colonnes qui existent encore localement, dans l'ordre
-     * des règles.
+     * Tables to extract, limited to the columns that still exist locally, in rule order.
      *
      * @param  array<string, TableSchema>  $local
      * @return list<TableRules>
@@ -243,12 +242,12 @@ class SyncRunner
     {
         $message = $exception instanceof SyncFailure
             ? $exception->getMessage()
-            : 'Erreur '.class_basename($exception).' pendant la synchronisation : voir le journal du serveur source.';
+            : class_basename($exception).' during the sync: see the source server log.';
 
         try {
             $this->client->failSync($syncId, $message);
         } catch (Throwable) {
-            // anonito fermera la synchronisation à son expiration.
+            // anonito will close the sync when it expires.
         }
     }
 }

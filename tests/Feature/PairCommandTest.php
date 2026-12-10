@@ -38,7 +38,7 @@ function approved(string $role): array
 {
     return ['data' => [
         'status' => 'approved',
-        'token' => '12|nouveau-jeton',
+        'token' => '12|new-token',
         'environment' => ['name' => 'Production', 'role' => $role, 'application' => ['name' => 'Boutique']],
     ]];
 }
@@ -56,7 +56,7 @@ it('pairs a source, saves the token and generates the pseudonymization key once'
         ->assertSuccessful();
 
     $env = (string) file_get_contents($this->envPath);
-    expect($env)->toContain('ANONITO_TOKEN="12|nouveau-jeton"')
+    expect($env)->toContain('ANONITO_TOKEN="12|new-token"')
         ->and($env)->toMatch('/^ANONITO_KEY=base64:[A-Za-z0-9+\/=]{44}$/m')
         ->and($env)->toContain('APP_NAME=Boutique');
 
@@ -85,7 +85,7 @@ it('stops when the code expires', function (): void {
     ]);
 
     $this->artisan('anonito:pair')
-        ->expectsOutputToContain('expiré')
+        ->expectsOutputToContain('expired')
         ->assertFailed();
 
     expect((string) file_get_contents($this->envPath))->not->toContain('ANONITO_TOKEN');
@@ -100,9 +100,9 @@ it('waits while an owner approves a member\'s workstation, then warns about the 
             ->push(['data' => ['status' => 'awaiting_approval']])
             ->push(['data' => [
                 'status' => 'approved',
-                'token' => '13|jeton-du-poste',
+                'token' => '13|workstation-token',
                 'environment' => [
-                    'name' => 'Portable de Marc',
+                    'name' => 'Marc\'s laptop',
                     'role' => 'workstation',
                     'application' => ['name' => 'Boutique'],
                     'token_expires_at' => '2027-03-10T12:00:00+00:00',
@@ -111,11 +111,11 @@ it('waits while an owner approves a member\'s workstation, then warns about the 
     ]);
 
     $this->artisan('anonito:pair')
-        ->expectsOutputToContain('un propriétaire du compte doit l\'approuver')
+        ->expectsOutputToContain('an account owner must approve it')
         ->expectsOutputToContain('2027-03-10')
         ->assertSuccessful();
 
-    expect((string) file_get_contents($this->envPath))->toContain('ANONITO_TOKEN="13|jeton-du-poste"')
+    expect((string) file_get_contents($this->envPath))->toContain('ANONITO_TOKEN="13|workstation-token"')
         ->not->toContain('ANONITO_KEY');
     Sleep::assertSleptTimes(3);
 });
@@ -129,14 +129,14 @@ it('stops when an owner refuses the workstation', function (): void {
     ]);
 
     $this->artisan('anonito:pair')
-        ->expectsOutputToContain('refusé')
+        ->expectsOutputToContain('refused')
         ->assertFailed();
 
     expect((string) file_get_contents($this->envPath))->not->toContain('ANONITO_TOKEN');
 });
 
 /**
- * Clé publique envoyée avec la demande d'appariement.
+ * Public key sent with the pairing request.
  */
 function sentPublicKey(): ?string
 {
@@ -152,7 +152,7 @@ it('declares a public key and keeps the secret key on a test environment', funct
     ]);
 
     $this->artisan('anonito:pair')
-        ->expectsOutputToContain('Clé de chiffrement de ce poste enregistrée')
+        ->expectsOutputToContain('Encryption key of this workstation saved')
         ->assertSuccessful();
 
     preg_match('/^ANONITO_SECRET_KEY=base64:(\S+)$/m', (string) file_get_contents($this->envPath), $matches);
@@ -186,7 +186,7 @@ it('keeps the existing key when a workstation pairs again', function (): void {
     ]);
 
     $this->artisan('anonito:pair', ['--force' => true])
-        ->doesntExpectOutputToContain('Clé de chiffrement de ce poste enregistrée')
+        ->doesntExpectOutputToContain('Encryption key of this workstation saved')
         ->assertSuccessful();
 
     expect(sentPublicKey())->toBe(PublicKeyFormat::encode($keyPair->publicKey))

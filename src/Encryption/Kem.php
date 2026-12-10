@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Ctrlweb\Anonito\Encryption;
 
 /**
- * Mécanisme d'encapsulation de clé X-Wing (ML-KEM-768 + X25519).
+ * X-Wing key encapsulation mechanism (ML-KEM-768 + X25519).
  *
- * La source et les postes de test peuvent utiliser des implémentations différentes :
- * chacune doit produire les mêmes octets que les vecteurs de test officiels.
+ * The source and the test workstations may use different implementations: each one must
+ * produce the same bytes as the official test vectors.
  */
 interface Kem
 {
@@ -21,7 +21,7 @@ interface Kem
     public const int SHARED_SECRET_BYTES = 32;
 
     /**
-     * Nom court de l'implémentation, pour les messages et le diagnostic.
+     * Short name of the implementation, for messages and diagnostics.
      */
     public function name(): string;
 

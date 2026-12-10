@@ -5,15 +5,15 @@ declare(strict_types=1);
 namespace Ctrlweb\Anonito\Encryption;
 
 /**
- * Chiffrement des blocs de bout en bout : AES-256-GCM **déterministe**.
+ * End-to-end chunk encryption: **deterministic** AES-256-GCM.
  *
- * Le nonce est tiré du bloc clair (HMAC-SHA256 tronqué à 96 bits, avec une clé distincte de
- * celle du chiffrement) : un bloc inchangé donne exactement les mêmes octets, donc la même
- * empreinte, et la déduplication entre versions est conservée. Un nonce ne se répète que
- * pour un même bloc clair, qui donne alors le même chiffré : anonito apprend seulement
- * quels blocs n'ont pas changé, ce que la déduplication lui montre déjà.
+ * The nonce is derived from the plaintext chunk (HMAC-SHA256 truncated to 96 bits, with a key
+ * distinct from the encryption key): an unchanged chunk yields exactly the same bytes, hence
+ * the same hash, and deduplication across snapshots is preserved. A nonce only repeats for
+ * the same plaintext chunk, which then yields the same ciphertext: anonito only learns which
+ * chunks have not changed, which deduplication already reveals.
  *
- * Format v1 : `ANE1` | nonce (12 octets) | chiffré | étiquette GCM (16 octets).
+ * Format v1: `ANE1` | nonce (12 bytes) | ciphertext | GCM tag (16 bytes).
  */
 final class ChunkCipher
 {
@@ -30,7 +30,7 @@ final class ChunkCipher
     public function __construct(#[\SensitiveParameter] string $contentKey)
     {
         if (strlen($contentKey) !== 32) {
-            throw new EncryptionException('La clé des blocs doit faire 32 octets.');
+            throw new EncryptionException('The chunk key must be 32 bytes long.');
         }
 
         $this->encryptionKey = hash_hkdf('sha256', $contentKey, 32, 'anonito:chunk:aead');
@@ -49,7 +49,7 @@ final class ChunkCipher
         $ciphertext = openssl_encrypt($plaintext, 'aes-256-gcm', $this->encryptionKey, OPENSSL_RAW_DATA, $nonce, $tag, self::MAGIC, self::TAG_BYTES);
 
         if ($ciphertext === false) {
-            throw new EncryptionException('Chiffrement du bloc impossible.');
+            throw new EncryptionException('Unable to encrypt the chunk.');
         }
 
         return self::MAGIC.$nonce.$ciphertext.$tag;
@@ -60,7 +60,7 @@ final class ChunkCipher
         $header = strlen(self::MAGIC) + self::NONCE_BYTES;
 
         if (! self::isEncrypted($bytes) || strlen($bytes) < $header + self::TAG_BYTES) {
-            throw new EncryptionException("Ce bloc n'est pas chiffré au format attendu.");
+            throw new EncryptionException('This chunk is not encrypted in the expected format.');
         }
 
         $nonce = substr($bytes, strlen(self::MAGIC), self::NONCE_BYTES);
@@ -69,7 +69,7 @@ final class ChunkCipher
         $plaintext = openssl_decrypt($ciphertext, 'aes-256-gcm', $this->encryptionKey, OPENSSL_RAW_DATA, $nonce, $tag, self::MAGIC);
 
         if ($plaintext === false) {
-            throw new EncryptionException('Bloc indéchiffrable : clé incorrecte ou bloc altéré.');
+            throw new EncryptionException('Unable to decrypt the chunk: wrong key or tampered chunk.');
         }
 
         return $plaintext;

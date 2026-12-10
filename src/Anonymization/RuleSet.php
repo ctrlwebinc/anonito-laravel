@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Ctrlweb\Anonito\Anonymization;
 
 /**
- * Règles d'anonymisation d'une application, à une version donnée.
+ * Anonymization rules of an application, at a given version.
  */
 final readonly class RuleSet
 {
@@ -33,7 +33,7 @@ final readonly class RuleSet
     }
 
     /**
-     * Tables à extraire (au moins une colonne classée autrement qu'`exclude`).
+     * Tables to extract (at least one column classified as something other than `exclude`).
      *
      * @return list<TableRules>
      */

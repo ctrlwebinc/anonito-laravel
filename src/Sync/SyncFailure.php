@@ -7,6 +7,6 @@ namespace Ctrlweb\Anonito\Sync;
 use RuntimeException;
 
 /**
- * Échec attendu dont le message, sans aucune donnée, peut être montré dans anonito.
+ * Expected failure whose message, free of any data, can be shown in anonito.
  */
 final class SyncFailure extends RuntimeException {}

@@ -7,9 +7,9 @@ namespace Ctrlweb\Anonito\Anonymization;
 use Stringable;
 
 /**
- * Applique la règle d'une colonne à une valeur. Toutes les transformations sont
- * déterministes : même valeur, même résultat (jointures et déduplication des blocs gardées).
- * Une valeur NULL reste NULL, quelle que soit la stratégie (sauf `fixed`).
+ * Applies a column's rule to a value. Every transformation is deterministic: same value,
+ * same result (joins and chunk deduplication are preserved). A NULL value stays NULL,
+ * whatever the strategy (except `fixed`).
  */
 final class Anonymizer
 {
@@ -42,7 +42,7 @@ final class Anonymizer
     /**
      * @param  list<ColumnRule>  $columns
      * @param  array<string, mixed>  $row
-     * @return list<mixed> valeurs dans l'ordre des colonnes
+     * @return list<mixed> values in column order
      */
     public function row(array $columns, array $row): array
     {
@@ -91,7 +91,7 @@ final class Anonymizer
     }
 
     /**
-     * Colonne `uuid` de PostgreSQL : elle n'accepte qu'un UUID bien formé.
+     * PostgreSQL `uuid` column: it only accepts a well-formed UUID.
      */
     private function isUuid(ColumnRule $rule): bool
     {
@@ -99,8 +99,8 @@ final class Anonymizer
     }
 
     /**
-     * UUID de version 8 (contenu libre, RFC 9562) tiré de l'empreinte : déterministe, et
-     * distinct de tout UUID aléatoire (version 4) de la source.
+     * Version 8 UUID (custom content, RFC 9562) drawn from the hash: deterministic, and
+     * distinct from any random (version 4) UUID of the source.
      */
     private function uuidFrom(string $digest): string
     {
@@ -112,8 +112,8 @@ final class Anonymizer
     }
 
     /**
-     * Garde `keep_start` et `keep_end` caractères, masque le reste. Si on garderait tout,
-     * on masque tout.
+     * Keeps `keep_start` and `keep_end` characters and masks the rest. If everything would
+     * be kept, everything is masked.
      */
     private function mask(ColumnRule $rule, string $value): string
     {
@@ -132,7 +132,7 @@ final class Anonymizer
     }
 
     /**
-     * Valeur neutre pour une colonne NOT NULL : 0, chaîne vide ou date origine.
+     * Neutral value for a NOT NULL column: 0, empty string or epoch date.
      */
     private function emptyValue(ColumnRule $rule): string|int|null
     {
@@ -149,7 +149,7 @@ final class Anonymizer
     }
 
     /**
-     * Entier positif tiré de l'empreinte, borné à la plage de la colonne.
+     * Positive integer drawn from the hash, bounded to the column's range.
      */
     private function integerFrom(ColumnRule $rule, string $digest): int
     {
@@ -166,8 +166,8 @@ final class Anonymizer
     }
 
     /**
-     * Coupe une chaîne à la longueur déclarée (`varchar(20)`, `char(8)`, et sous PostgreSQL
-     * `character varying(20)`, `character(8)`), pour que la restauration ne la refuse pas.
+     * Truncates a string to the declared length (`varchar(20)`, `char(8)`, and on PostgreSQL
+     * `character varying(20)`, `character(8)`), so the restore does not reject it.
      */
     private function fit(ColumnRule $rule, string $value): string
     {

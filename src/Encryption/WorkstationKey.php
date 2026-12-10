@@ -7,9 +7,9 @@ namespace Ctrlweb\Anonito\Encryption;
 use Ctrlweb\Anonito\Support\EnvironmentFile;
 
 /**
- * Paire de clés X-Wing d'un environnement de test (poste ou serveur de test) : la clé
- * secrète (graine de 32 octets) reste dans le `.env` (ANONITO_SECRET_KEY), la clé publique
- * est déclarée à anonito pour que la source y enveloppe la clé des blocs.
+ * X-Wing key pair of a test environment (workstation or test server): the secret key
+ * (32-byte seed) stays in the `.env` (ANONITO_SECRET_KEY), the public key is declared to
+ * anonito so that the source wraps the chunk key for it.
  */
 final class WorkstationKey
 {
@@ -21,7 +21,7 @@ final class WorkstationKey
     ) {}
 
     /**
-     * La paire enregistrée, ou null si ce poste n'en a pas encore.
+     * The saved key pair, or null if this workstation does not have one yet.
      */
     public function current(): ?KeyPair
     {
@@ -34,7 +34,7 @@ final class WorkstationKey
         $seed = str_starts_with($configured, 'base64:') ? base64_decode(substr($configured, 7), true) : false;
 
         if (! is_string($seed) || strlen($seed) !== Kem::SECRET_KEY_BYTES) {
-            throw new EncryptionException(self::ENV.' est illisible : 32 octets en base64 attendus (base64:…).');
+            throw new EncryptionException(self::ENV.' is unreadable: expected 32 bytes in base64 (base64:…).');
         }
 
         return $this->kem->keyPairFromSeed($seed);
@@ -46,7 +46,7 @@ final class WorkstationKey
     }
 
     /**
-     * Enregistre la clé secrète dans le `.env` et dans la configuration en cours.
+     * Saves the secret key in the `.env` and in the current configuration.
      */
     public function save(KeyPair $keyPair): void
     {
@@ -62,14 +62,14 @@ final class WorkstationKey
     }
 
     /**
-     * Ouvre la clé des blocs d'une version enveloppée pour ce poste.
+     * Unwraps the chunk key of a snapshot wrapped for this workstation.
      */
     public function unwrapChunkCipher(string $wrappedKey): ChunkCipher
     {
         $keyPair = $this->current();
 
         if ($keyPair === null) {
-            throw new EncryptionException("Ce poste n'a pas de clé de chiffrement (".self::ENV.') : lancez php artisan anonito:key.');
+            throw new EncryptionException('This workstation has no encryption key ('.self::ENV.'): run php artisan anonito:key.');
         }
 
         return new ChunkCipher((new KeyWrapper($this->kem))->unwrap($wrappedKey, $keyPair->secretKey));

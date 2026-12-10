@@ -12,7 +12,7 @@ use Ctrlweb\Anonito\Encryption\SodiumXWing;
 use ParagonIE\PQCrypto\XWing;
 
 /**
- * Vecteurs officiels du brouillon draft-connolly-cfrg-xwing-kem
+ * Official test vectors from the draft-connolly-cfrg-xwing-kem draft
  * (github.com/dconnolly/draft-connolly-cfrg-xwing-kem, spec/test-vectors.json).
  *
  * @return list<array{seed: string, sk: string, pk: string, eseed: string, ct: string, ss: string}>
@@ -37,14 +37,14 @@ function xwingImplementations(): array
         'php' => [fn (): Kem => new PhpXWing],
         'sodium' => [function (): Kem {
             if (! SodiumXWing::isAvailable()) {
-                test()->markTestSkipped('Ce PHP ne fournit pas X-Wing dans sodium.');
+                test()->markTestSkipped('This PHP build does not provide X-Wing in sodium.');
             }
 
             return new SodiumXWing;
         }],
         'extension' => [function (): Kem {
             if (! ExtensionXWing::isAvailable()) {
-                test()->markTestSkipped("L'extension pqcrypto n'est pas chargée.");
+                test()->markTestSkipped('The pqcrypto extension is not loaded.');
             }
 
             return new ExtensionXWing;
@@ -116,7 +116,7 @@ it('selects the implementation from the configuration', function (): void {
 
 it('refuses the extension when it is not loaded', function (): void {
     if (ExtensionXWing::isAvailable()) {
-        $this->markTestSkipped("L'extension pqcrypto est chargée.");
+        $this->markTestSkipped('The pqcrypto extension is loaded.');
     }
 
     expect(fn () => KemSelector::select(KemSelector::EXTENSION))->toThrow(EncryptionException::class);
@@ -124,7 +124,7 @@ it('refuses the extension when it is not loaded', function (): void {
 
 it('refuses native sodium when this PHP lacks it', function (): void {
     if (SodiumXWing::isAvailable()) {
-        $this->markTestSkipped('Ce PHP fournit X-Wing dans sodium.');
+        $this->markTestSkipped('This PHP build provides X-Wing in sodium.');
     }
 
     expect(fn () => KemSelector::select(KemSelector::SODIUM))->toThrow(EncryptionException::class);
@@ -143,7 +143,7 @@ it('interoperates between the available implementations', function (): void {
             $encapsulation = $sender->encapsulate($keyPair->publicKey);
 
             expect($recipient->decapsulate($keyPair->secretKey, $encapsulation->ciphertext))
-                ->toBe($encapsulation->sharedSecret, "{$sender->name()} vers {$recipient->name()}");
+                ->toBe($encapsulation->sharedSecret, "{$sender->name()} to {$recipient->name()}");
         }
     }
 });
@@ -155,6 +155,6 @@ it('encodes and decodes public keys in the xwing1 format', function (): void {
     expect($encoded)->toStartWith('xwing1:')
         ->and(PublicKeyFormat::decode($encoded))->toBe($publicKey)
         ->and(fn () => PublicKeyFormat::decode(base64_encode($publicKey)))->toThrow(EncryptionException::class)
-        ->and(fn () => PublicKeyFormat::decode('xwing1:'.base64_encode('court')))->toThrow(EncryptionException::class)
-        ->and(fn () => PublicKeyFormat::encode('court'))->toThrow(EncryptionException::class);
+        ->and(fn () => PublicKeyFormat::decode('xwing1:'.base64_encode('short')))->toThrow(EncryptionException::class)
+        ->and(fn () => PublicKeyFormat::encode('short'))->toThrow(EncryptionException::class);
 });

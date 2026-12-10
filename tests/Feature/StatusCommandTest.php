@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Http;
 it('describes the paired environment with the token', function (): void {
     Http::fake([
         'anonito.test/api/v1/environment' => Http::response(['data' => [
-            'name' => 'Poste de Marie',
+            'name' => 'Marie\'s workstation',
             'role' => 'test',
             'application' => ['name' => 'Boutique', 'snapshot_encryption' => 'end_to_end'],
             'api_version' => '1',
@@ -16,7 +16,7 @@ it('describes the paired environment with the token', function (): void {
     ]);
 
     $this->artisan('anonito:status')
-        ->expectsOutputToContain('Poste de Marie')
+        ->expectsOutputToContain('Marie\'s workstation')
         ->assertSuccessful();
 
     Http::assertSent(fn (Request $request): bool => $request->hasHeader('Authorization', 'Bearer env-token')

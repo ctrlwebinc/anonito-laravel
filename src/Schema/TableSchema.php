@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Ctrlweb\Anonito\Schema;
 
 /**
- * Structure d'une table de la base source, telle que déclarée à anonito.
+ * Structure of a source database table, as declared to anonito.
  */
 final readonly class TableSchema
 {

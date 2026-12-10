@@ -7,9 +7,9 @@ namespace Ctrlweb\Anonito\Snapshot;
 use RuntimeException;
 
 /**
- * Format 1 des blocs : une ligne JSON par enregistrement (tableau des valeurs, dans l'ordre
- * des colonnes du manifeste), le tout compressé en zlib. Une chaîne qui n'est pas de
- * l'UTF-8 valide (binaire) est encodée `{"b64": "…"}`. Partagé avec l'extension WordPress.
+ * Chunk format 1: one JSON line per record (array of values, in the manifest's column
+ * order), all compressed with zlib. A string that is not valid UTF-8 (binary) is encoded
+ * as `{"b64": "…"}`. Shared with the WordPress plugin.
  */
 final class ChunkCodec
 {
@@ -34,7 +34,7 @@ final class ChunkCodec
         $compressed = gzcompress($payload, 6);
 
         if ($compressed === false) {
-            throw new RuntimeException('Compression du bloc impossible.');
+            throw new RuntimeException('Unable to compress the chunk.');
         }
 
         return $compressed;
@@ -48,7 +48,7 @@ final class ChunkCodec
         $payload = gzuncompress($compressed);
 
         if ($payload === false) {
-            throw new RuntimeException('Bloc illisible (décompression impossible).');
+            throw new RuntimeException('Unreadable chunk (decompression failed).');
         }
 
         $offset = 0;

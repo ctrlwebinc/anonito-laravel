@@ -12,8 +12,8 @@ use SensitiveParameter;
 use Throwable;
 
 /**
- * Client de l'API v1 d'anonito (voir docs/api.md du service). Appels sortants seulement.
- * Les réponses sont renvoyées sans l'enveloppe `data`.
+ * Client for the anonito v1 API (see the service's docs/api.md). Outgoing calls only.
+ * Responses are returned without the `data` envelope.
  */
 class AnonitoClient
 {
@@ -32,7 +32,7 @@ class AnonitoClient
         return $this->token !== null && $this->token !== '';
     }
 
-    // --- Appariement (sans jeton) ---------------------------------------------------
+    // --- Pairing (without a token) --------------------------------------------------
 
     /**
      * @return array{id: string, code: string, secret: string, status: string, expires_at: string, poll_url: string}
@@ -56,7 +56,7 @@ class AnonitoClient
         return $this->data($this->anonymous()->withHeaders(['X-Pairing-Secret' => $secret])->get('pairing/'.$id));
     }
 
-    // --- Environnement ---------------------------------------------------------------
+    // --- Environment -----------------------------------------------------------------
 
     /**
      * @return array<string, mixed>
@@ -83,7 +83,7 @@ class AnonitoClient
         return $this->data($this->authenticated()->get('recipients'));
     }
 
-    // --- Schéma et règles (source) ---------------------------------------------------
+    // --- Schema and rules (source) ---------------------------------------------------
 
     /**
      * @param  list<array<string, mixed>>  $tables
@@ -103,10 +103,10 @@ class AnonitoClient
         return $this->data($this->authenticated()->get('rules'));
     }
 
-    // --- Synchronisations ------------------------------------------------------------
+    // --- Syncs -----------------------------------------------------------------------
 
     /**
-     * La synchronisation à faire (passée à `running`), ou null s'il n'y a rien.
+     * The pending sync (moved to `running`), or null if there is nothing to do.
      *
      * @return array<string, mixed>|null
      */
@@ -142,14 +142,14 @@ class AnonitoClient
     }
 
     /**
-     * Aucune donnée réelle dans le message d'erreur : il est lisible dans anonito.
+     * No real data in the error message: it is visible in anonito.
      */
     public function failSync(int $syncId, string $error): void
     {
         $this->data($this->authenticated()->post('syncs/'.$syncId.'/fail', ['error' => $error]));
     }
 
-    // --- Envoi d'une version (source) ------------------------------------------------
+    // --- Sending a snapshot (source) -------------------------------------------------
 
     /**
      * @param  array<string, mixed>  $manifest
@@ -176,7 +176,7 @@ class AnonitoClient
         return $this->data($this->authenticated()->post('snapshots/'.$snapshotId.'/commit'));
     }
 
-    // --- Récupération d'une version (poste de test) ------------------------------------
+    // --- Pulling a snapshot (test workstation) -----------------------------------------
 
     /**
      * @return list<array<string, mixed>>
@@ -188,7 +188,7 @@ class AnonitoClient
     }
 
     /**
-     * La version demandée (ou la dernière) avec son manifeste, ou null s'il n'y en a pas.
+     * The requested snapshot (or the latest) with its manifest, or null if there is none.
      *
      * @return array<string, mixed>|null
      */
@@ -213,8 +213,8 @@ class AnonitoClient
     }
 
     /**
-     * Télécharge un bloc depuis son URL temporaire (Object Storage ou route signée) : sans
-     * jeton, l'URL porte l'autorisation.
+     * Downloads a chunk from its temporary URL (Object Storage or signed route): no
+     * token, the URL carries the authorization.
      */
     public function downloadChunk(string $url): string
     {
@@ -223,7 +223,7 @@ class AnonitoClient
             ->get($url))->body();
     }
 
-    // --- Plomberie -------------------------------------------------------------------
+    // --- Plumbing --------------------------------------------------------------------
 
     private function anonymous(): PendingRequest
     {

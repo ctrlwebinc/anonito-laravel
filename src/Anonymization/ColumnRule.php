@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Ctrlweb\Anonito\Anonymization;
 
 /**
- * Règle d'une colonne, telle que servie par `GET /api/v1/rules`. Une stratégie inconnue de
- * cette version du package est traitée comme `exclude` : rien ne sort sans règle comprise.
+ * Rule of a column, as served by `GET /api/v1/rules`. A strategy unknown to this version of
+ * the package is treated as `exclude`: nothing leaves without a rule that is understood.
  */
 final readonly class ColumnRule
 {

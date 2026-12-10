@@ -7,8 +7,8 @@ namespace Ctrlweb\Anonito\Encryption;
 use SodiumException;
 
 /**
- * X-Wing natif de sodium (PHP 8.6 et plus, compilé avec libsodium 1.0.22 ou plus récent) :
- * le code éprouvé de libsodium, sans dépendance PHP.
+ * Native sodium X-Wing (PHP 8.6 and later, built with libsodium 1.0.22 or newer): the
+ * battle-tested libsodium code, with no PHP dependency.
  */
 final class SodiumXWing implements Kem
 {
@@ -22,7 +22,7 @@ final class SodiumXWing implements Kem
     public function __construct()
     {
         if (! self::isAvailable()) {
-            throw new EncryptionException('Ce PHP ne fournit pas X-Wing dans sodium (PHP 8.6 et libsodium 1.0.22 requis).');
+            throw new EncryptionException('This PHP build does not provide X-Wing in sodium (PHP 8.6 and libsodium 1.0.22 required).');
         }
     }
 
@@ -38,7 +38,7 @@ final class SodiumXWing implements Kem
 
             return new KeyPair(sodium_crypto_kem_secretkey($keyPair), sodium_crypto_kem_publickey($keyPair));
         } catch (SodiumException $exception) {
-            throw new EncryptionException('Impossible de générer la paire de clés X-Wing.', previous: $exception);
+            throw new EncryptionException('Unable to generate the X-Wing key pair.', previous: $exception);
         }
     }
 
@@ -51,7 +51,7 @@ final class SodiumXWing implements Kem
 
             return new KeyPair(sodium_crypto_kem_secretkey($keyPair), sodium_crypto_kem_publickey($keyPair));
         } catch (SodiumException $exception) {
-            throw new EncryptionException('Impossible de dériver la paire de clés X-Wing.', previous: $exception);
+            throw new EncryptionException('Unable to derive the X-Wing key pair.', previous: $exception);
         }
     }
 
@@ -62,7 +62,7 @@ final class SodiumXWing implements Kem
         try {
             [$ciphertext, $sharedSecret] = sodium_crypto_kem_enc($publicKey);
         } catch (SodiumException $exception) {
-            throw new EncryptionException('Encapsulation X-Wing impossible.', previous: $exception);
+            throw new EncryptionException('X-Wing encapsulation failed.', previous: $exception);
         }
 
         return new Encapsulation($sharedSecret, $ciphertext);
@@ -76,7 +76,7 @@ final class SodiumXWing implements Kem
         try {
             return sodium_crypto_kem_dec($ciphertext, $secretKey);
         } catch (SodiumException $exception) {
-            throw new EncryptionException('Décapsulation X-Wing impossible.', previous: $exception);
+            throw new EncryptionException('X-Wing decapsulation failed.', previous: $exception);
         }
     }
 }

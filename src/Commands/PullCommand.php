@@ -19,34 +19,34 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 /**
- * (Test, poste de développement) Remplace les tables de la base locale par la dernière
- * version anonymisée, ou par celle demandée. Refuse de tourner sur une source ou en
- * production. `--login` réécrit, en local seulement, le courriel et le mot de passe d'un
- * compte pour pouvoir se connecter à la copie.
+ * (Test, workstation) Replaces the tables of the local database with the latest anonymized
+ * snapshot, or with the requested one. Refuses to run on a source or in production.
+ * `--login` rewrites, locally only, the email and password of an account so you can log in
+ * to the copy.
  */
 class PullCommand extends Command
 {
     protected $signature = 'anonito:pull
-        {--snapshot= : Identifiant de la version (défaut : la plus récente)}
-        {--tables=* : Ne restaurer que ces tables}
-        {--login= : Courriel de connexion locale à écrire sur un compte de la copie}
-        {--password= : Mot de passe de connexion locale (défaut : ANONITO_LOCAL_PASSWORD ou « password »)}
-        {--user-id= : Compte à réécrire (défaut : le premier de la table)}
-        {--purge : Effacer la copie locale et le cache des blocs, sans rien télécharger}
-        {--force : Ne pas demander de confirmation}';
+        {--snapshot= : Snapshot ID (default: the latest)}
+        {--tables=* : Only restore these tables}
+        {--login= : Local login email to write on an account of the copy}
+        {--password= : Local login password (default: ANONITO_LOCAL_PASSWORD or "password")}
+        {--user-id= : Account to rewrite (default: the first one in the table)}
+        {--purge : Wipe the local copy and the chunk cache, without downloading anything}
+        {--force : Do not ask for confirmation}';
 
-    protected $description = '(Test) Restaure la version anonymisée dans la base locale';
+    protected $description = '(Test) Restore the anonymized snapshot into the local database';
 
     public function handle(AnonitoClient $client, WorkstationKey $keys): int
     {
         if (filled(config('anonito.key'))) {
-            $this->components->error('ANONITO_KEY est définie : ce serveur est une source. anonito:pull écraserait ses données réelles et refuse de tourner.');
+            $this->components->error('ANONITO_KEY is set: this server is a source. anonito:pull would overwrite its real data and refuses to run.');
 
             return self::FAILURE;
         }
 
         if ($this->laravel->environment('production')) {
-            $this->components->error('APP_ENV=production : anonito:pull refuse de remplacer une base de production.');
+            $this->components->error('APP_ENV=production: anonito:pull refuses to replace a production database.');
 
             return self::FAILURE;
         }
@@ -61,7 +61,7 @@ class PullCommand extends Command
             $environment = $client->environment();
 
             if (($environment['role'] ?? null) === 'source') {
-                $this->components->error('Ce jeton appartient à un environnement source : anonito:pull refuse de tourner.');
+                $this->components->error('This token belongs to a source environment: anonito:pull refuses to run.');
 
                 return self::FAILURE;
             }
@@ -75,10 +75,10 @@ class PullCommand extends Command
 
             $cipher = $this->chunkCipher($snapshot, $keys);
 
-            $this->components->info(sprintf('Version %s (%s), base « %s ».', $snapshot['version'] ?? '?', $snapshot['committed_at'] ?? '?', $connection->getDatabaseName()));
+            $this->components->info(sprintf('Snapshot %s (%s), database "%s".', $snapshot['version'] ?? '?', $snapshot['committed_at'] ?? '?', $connection->getDatabaseName()));
 
-            if (! $this->option('force') && ! $this->confirm('Les tables de la version seront vidées puis remplies dans la base locale. Continuer ?')) {
-                $this->components->warn('Restauration annulée.');
+            if (! $this->option('force') && ! $this->confirm('The snapshot tables will be emptied, then filled in the local database. Continue?')) {
+                $this->components->warn('Restore cancelled.');
 
                 return self::FAILURE;
             }
@@ -93,7 +93,7 @@ class PullCommand extends Command
         }
 
         $this->rememberRestore($snapshot, $result['tables']);
-        $this->components->info(sprintf('%d table(s), %d ligne(s) restaurées.', count($result['tables']), $result['rows']));
+        $this->components->info(sprintf('%d table(s), %d row(s) restored.', count($result['tables']), $result['rows']));
 
         $login = $this->option('login') ?? config('anonito.local_login.email');
 
@@ -105,8 +105,8 @@ class PullCommand extends Command
     }
 
     /**
-     * La version demandée, ou null (message déjà affiché). Le `409` d'une version chiffrée
-     * de bout en bout sans clé pour ce poste devient une marche à suivre.
+     * The requested snapshot, or null (message already displayed). The `409` of an
+     * end-to-end encrypted snapshot without a key for this workstation becomes instructions.
      *
      * @param  array<string, mixed>  $environment
      * @return array<string, mixed>|null
@@ -121,22 +121,22 @@ class PullCommand extends Command
             }
 
             $this->components->error(($environment['has_public_key'] ?? false) === true
-                ? 'Cette version a été chiffrée avant que la clé de ce poste soit déclarée : demandez une synchronisation (php artisan anonito:key --sync), puis relancez anonito:pull.'
-                : 'Cette version est chiffrée de bout en bout et ce poste n\'a pas déclaré de clé : lancez php artisan anonito:key --sync, puis relancez anonito:pull.');
+                ? 'This snapshot was encrypted before this workstation\'s key was declared: request a sync (php artisan anonito:key --sync), then run anonito:pull again.'
+                : 'This snapshot is end-to-end encrypted and this workstation has not declared a key: run php artisan anonito:key --sync, then run anonito:pull again.');
 
             return null;
         }
 
         if ($snapshot === null) {
-            $this->components->error('Aucune version disponible pour cette application.');
+            $this->components->error('No snapshot available for this application.');
         }
 
         return $snapshot;
     }
 
     /**
-     * La clé des blocs d'une version chiffrée de bout en bout, désenveloppée avec la clé
-     * secrète de ce poste ; null pour une version chiffrée au repos.
+     * The chunk key of an end-to-end encrypted snapshot, unwrapped with this workstation's
+     * secret key; null for a snapshot encrypted at rest.
      *
      * @param  array<string, mixed>  $snapshot
      */
@@ -149,13 +149,13 @@ class PullCommand extends Command
         $wrappedKey = $snapshot['wrapped_key'] ?? null;
 
         if (! is_string($wrappedKey) || $wrappedKey === '') {
-            throw new RestoreFailure('Cette version est chiffrée de bout en bout, mais anonito n\'a pas renvoyé de clé pour ce poste.');
+            throw new RestoreFailure('This snapshot is end-to-end encrypted, but anonito did not return a key for this workstation.');
         }
 
         try {
             return $keys->unwrapChunkCipher($wrappedKey);
         } catch (EncryptionException $exception) {
-            throw new RestoreFailure($exception->getMessage().' Si ce poste a perdu ou changé sa clé : php artisan anonito:key --sync.', previous: $exception);
+            throw new RestoreFailure($exception->getMessage().' If this workstation lost or changed its key: php artisan anonito:key --sync.', previous: $exception);
         }
     }
 
@@ -171,7 +171,7 @@ class PullCommand extends Command
     }
 
     /**
-     * Réécrit, dans la base locale seulement, le courriel et le mot de passe d'un compte.
+     * Rewrites, in the local database only, the email and password of an account.
      */
     private function writeLocalLogin(Connection $connection, string $email): int
     {
@@ -180,7 +180,7 @@ class PullCommand extends Command
         $userId = $this->option('user-id') ?? $connection->table($table)->min($key);
 
         if ($userId === null || ! $connection->table($table)->where($key, $userId)->exists()) {
-            $this->components->warn(sprintf('Connexion locale : aucun compte trouvé dans « %s ».', $table));
+            $this->components->warn(sprintf('Local login: no account found in "%s".', $table));
 
             return self::FAILURE;
         }
@@ -193,7 +193,7 @@ class PullCommand extends Command
             config()->string('anonito.local_login.password_column', 'password') => Hash::make($password),
         ]);
 
-        $this->components->info(sprintf('Connexion locale : compte %s → %s (mot de passe défini en local seulement).', (string) $userId, $email));
+        $this->components->info(sprintf('Local login: account %s → %s (password set locally only).', (string) $userId, $email));
 
         return self::SUCCESS;
     }
@@ -203,8 +203,8 @@ class PullCommand extends Command
         $state = $this->lastRestore();
         $tables = $state['tables'] ?? [];
 
-        if (! $this->option('force') && ! $this->confirm(sprintf('Vider %d table(s) restaurée(s) et effacer le cache des blocs ?', count($tables)))) {
-            $this->components->warn('Purge annulée.');
+        if (! $this->option('force') && ! $this->confirm(sprintf('Empty %d restored table(s) and delete the chunk cache?', count($tables)))) {
+            $this->components->warn('Purge cancelled.');
 
             return self::FAILURE;
         }
@@ -223,7 +223,7 @@ class PullCommand extends Command
         (new ChunkStore($this->cacheDirectory()))->purge();
         @unlink($this->stateFile());
 
-        $this->components->info(sprintf('Copie effacée : %d table(s) vidée(s), cache supprimé.', count($tables)));
+        $this->components->info(sprintf('Copy wiped: %d table(s) emptied, cache deleted.', count($tables)));
 
         return self::SUCCESS;
     }

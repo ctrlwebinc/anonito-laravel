@@ -17,13 +17,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Aller-retour d'une table PostgreSQL : extraction anonymisée sur la source, puis
- * restauration dans la même table, avec les types propres à PostgreSQL (booléen, uuid,
- * bytea, jsonb, tableau, inet, horodatage avec fuseau).
+ * Round trip of a PostgreSQL table: anonymized extraction on the source, then restore into
+ * the same table, with PostgreSQL-specific types (boolean, uuid, bytea, jsonb, array, inet,
+ * timestamp with time zone).
  */
 beforeEach(function (): void {
     if (DB::connection()->getDriverName() !== 'pgsql') {
-        $this->markTestSkipped('Types propres à PostgreSQL.');
+        $this->markTestSkipped('PostgreSQL-specific types.');
     }
 
     Schema::create('people', function (Blueprint $table): void {
@@ -46,15 +46,15 @@ beforeEach(function (): void {
 
     DB::table('people')->insert([
         'id' => 7,
-        'email' => 'vraie.personne@exemple.test',
-        'name' => 'Vraie Pers',
+        'email' => 'real.person@example.test',
+        'name' => 'Real Pers',
         'active' => true,
         'verified' => true,
         'external_id' => '0f8fad5b-d9cb-469f-a165-70867728950e',
         'token' => '7c9e6679-7425-40de-944b-e07fc1f90ae7',
         'api_token' => '16fd2706-8baf-433b-82eb-8c7fada847da',
         'avatar' => '\x'.bin2hex($this->avatar),
-        'settings' => '{"theme": "sombre", "langue": "fr"}',
+        'settings' => '{"theme": "dark", "language": "fr"}',
         'ip' => '203.0.113.9',
         'created_at' => '2026-12-10 10:00:00+00',
         'tags' => '{client,vip}',
@@ -108,7 +108,7 @@ it('extracts and restores the PostgreSQL types', function (): void {
     $avatar = is_resource($person->avatar) ? stream_get_contents($person->avatar) : $person->avatar;
 
     expect($person->id)->toBe(7)
-        ->and($person->email)->not->toBe('vraie.personne@exemple.test')
+        ->and($person->email)->not->toBe('real.person@example.test')
         ->and(mb_strlen($person->email))->toBeLessThanOrEqual(40)
         ->and(mb_strlen($person->name))->toBe(10)
         ->and($person->active)->toBeTrue()
@@ -118,7 +118,7 @@ it('extracts and restores the PostgreSQL types', function (): void {
         ->and($person->token)->toBe('00000000-0000-0000-0000-000000000000')
         ->and($person->api_token)->toBe('00000000-0000-0000-0000-000000000000')
         ->and($avatar)->toBe($this->avatar)
-        ->and(json_decode($person->settings, true))->toEqualCanonicalizing(['langue' => 'fr', 'theme' => 'sombre'])
+        ->and(json_decode($person->settings, true))->toEqualCanonicalizing(['language' => 'fr', 'theme' => 'dark'])
         ->and($person->ip)->toBe('0.0.0.0')
         ->and($person->tags)->toBe('{}')
         ->and(DB::table('people')->whereRaw("created_at = '2026-12-10 10:00:00+00'")->count())->toBe(1);

@@ -8,8 +8,8 @@ use RuntimeException;
 use SensitiveParameter;
 
 /**
- * Écrit des variables dans le `.env` de l'application (comme `key:generate`) : remplace la
- * ligne existante ou l'ajoute à la fin.
+ * Writes variables to the application's `.env` (like `key:generate`): replaces the
+ * existing line or appends it at the end.
  */
 final class EnvironmentFile
 {
@@ -23,7 +23,7 @@ final class EnvironmentFile
     public function set(string $key, #[SensitiveParameter] string $value): void
     {
         if (preg_match('/^[A-Z][A-Z0-9_]*$/', $key) !== 1) {
-            throw new RuntimeException('Nom de variable invalide : '.$key);
+            throw new RuntimeException('Invalid variable name: '.$key);
         }
 
         $contents = is_file($this->path) ? (string) file_get_contents($this->path) : '';
@@ -36,7 +36,7 @@ final class EnvironmentFile
         }
 
         if (file_put_contents($this->path, $contents) === false) {
-            throw new RuntimeException('Impossible d\'écrire dans '.$this->path.'.');
+            throw new RuntimeException('Unable to write to '.$this->path.'.');
         }
     }
 

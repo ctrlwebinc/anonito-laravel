@@ -8,9 +8,9 @@ use InvalidArgumentException;
 use SensitiveParameter;
 
 /**
- * HMAC-SHA256 avec la clé de pseudonymisation (ANONITO_KEY), qui ne quitte jamais le
- * serveur source. Le domaine (ex. `email`) sépare les usages tout en gardant les jointures :
- * une même valeur donne la même empreinte dans toutes les tables du même domaine.
+ * HMAC-SHA256 with the pseudonymization key (ANONITO_KEY), which never leaves the source
+ * server. The domain (e.g. `email`) separates uses while preserving joins: the same value
+ * gives the same hash in every table of the same domain.
  */
 final class Pseudonymizer
 {
@@ -21,14 +21,14 @@ final class Pseudonymizer
         $decoded = str_starts_with($key, 'base64:') ? base64_decode(substr($key, 7), true) : $key;
 
         if (! is_string($decoded) || strlen($decoded) < 32) {
-            throw new InvalidArgumentException('ANONITO_KEY doit contenir au moins 256 bits (format base64:…).');
+            throw new InvalidArgumentException('ANONITO_KEY must contain at least 256 bits (base64:… format).');
         }
 
         $this->key = $decoded;
     }
 
     /**
-     * Empreinte binaire (32 octets) de la valeur dans le domaine donné.
+     * Binary hash (32 bytes) of the value in the given domain.
      */
     public function digest(string $domain, string $value): string
     {
@@ -36,8 +36,8 @@ final class Pseudonymizer
     }
 
     /**
-     * Identifiant court et public de la clé, porté par le manifeste : il change quand la
-     * clé change (la synchronisation suivante renvoie alors tout), sans rien révéler d'elle.
+     * Short, public identifier of the key, carried by the manifest: it changes when the key
+     * changes (the next sync then uploads everything), without revealing anything about it.
      */
     public function keyId(): string
     {
@@ -45,9 +45,9 @@ final class Pseudonymizer
     }
 
     /**
-     * Clé de 256 bits dérivée (HKDF-SHA256) pour un autre usage, séparée de la
-     * pseudonymisation par son étiquette : la clé des blocs chiffrés de bout en bout, par
-     * exemple. Elle change avec ANONITO_KEY.
+     * 256-bit key derived (HKDF-SHA256) for another purpose, kept separate from
+     * pseudonymization by its label: the key of end-to-end encrypted chunks, for example.
+     * It changes with ANONITO_KEY.
      */
     public function deriveKey(string $purpose): string
     {

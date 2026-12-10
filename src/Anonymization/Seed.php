@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Ctrlweb\Anonito\Anonymization;
 
 /**
- * Suite d'entiers tirée d'une empreinte HMAC : le générateur de fausses valeurs n'utilise
- * jamais de hasard, seulement cette suite, pour rester identique d'une exécution à l'autre.
+ * Sequence of integers drawn from an HMAC hash: the fake value generator never uses
+ * randomness, only this sequence, so it stays identical from one run to the next.
  */
 final class Seed
 {
@@ -15,7 +15,7 @@ final class Seed
     public function __construct(private readonly string $digest) {}
 
     /**
-     * Entier dans [0, $max[.
+     * Integer in [0, $max).
      */
     public function int(int $max): int
     {
@@ -42,7 +42,7 @@ final class Seed
     }
 
     /**
-     * Fragment hexadécimal de l'empreinte, pour garder l'unicité (courriels, identifiants).
+     * Hexadecimal fragment of the hash, to keep values unique (emails, usernames).
      */
     public function hex(int $length): string
     {

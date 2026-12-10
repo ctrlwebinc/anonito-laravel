@@ -7,12 +7,12 @@ namespace Ctrlweb\Anonito\Anonymization;
 use RuntimeException;
 
 /**
- * Type de fausse valeur inconnu de cette version du package : mettre le package à jour.
+ * Fake value type unknown to this version of the package: update the package.
  */
 final class UnknownFakeTypeException extends RuntimeException
 {
     public function __construct(public readonly string $type)
     {
-        parent::__construct(sprintf('Type de fausse valeur inconnu : « %s ». Mettez à jour ctrlwebinc/anonito.', $type));
+        parent::__construct(sprintf('Unknown fake value type: "%s". Update ctrlwebinc/anonito.', $type));
     }
 }

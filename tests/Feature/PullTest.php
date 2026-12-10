@@ -24,9 +24,9 @@ function chunkOf(array $rows): string
 }
 
 /**
- * Faux anonito côté récupération : sert un manifeste et ses blocs, compte les téléchargements.
+ * Fake anonito for pulls: serves a manifest and its chunks, counts the downloads.
  *
- * @param  array<string, string>  $chunks  octets par empreinte
+ * @param  array<string, string>  $chunks  bytes by hash
  * @param  array<string, mixed>  $overrides
  */
 function serveSnapshot(array $tables, array $chunks, array $overrides = [], string $role = 'test'): object
@@ -48,7 +48,7 @@ function serveSnapshot(array $tables, array $chunks, array $overrides = [], stri
         }
 
         return match (true) {
-            $path === '/api/v1/environment' => Http::response(['data' => ['name' => 'Poste', 'role' => $role]]),
+            $path === '/api/v1/environment' => Http::response(['data' => ['name' => 'Workstation', 'role' => $role]]),
             $path === '/api/v1/snapshots/latest' => Http::response(['data' => [
                 'id' => 41, 'version' => 3, 'status' => 'ready', 'format' => 1, 'encryption' => 'server_side',
                 'committed_at' => '2026-12-10T10:00:00+00:00', 'wrapped_key' => null, 'tables' => $tables,
@@ -59,7 +59,7 @@ function serveSnapshot(array $tables, array $chunks, array $overrides = [], stri
                 'unknown' => [],
                 'expires_at' => '2026-12-10T11:00:00+00:00',
             ]]),
-            default => Http::response(['message' => 'Route inconnue : '.$path], 500),
+            default => Http::response(['message' => 'Unknown route: '.$path], 500),
         };
     });
 
@@ -83,7 +83,7 @@ beforeEach(function (): void {
         $table->decimal('total', 10, 2);
     });
 
-    DB::table('users')->insert(['email' => 'ancien@local.test', 'name' => 'Ancien', 'password' => 'x', 'api_secret' => 'y']);
+    DB::table('users')->insert(['email' => 'old@local.test', 'name' => 'Old', 'password' => 'x', 'api_secret' => 'y']);
 
     $this->users = chunkOf([
         [1, 'alice.1a2b@example.com', 'Alice Roy', '$2y$12$test'],
@@ -100,7 +100,7 @@ beforeEach(function (): void {
     $this->chunks = [hash('sha256', $this->users) => $this->users, hash('sha256', $this->orders) => $this->orders];
 });
 
-it('replaces the local tables with the latest version and fills excluded NOT NULL columns', function (): void {
+it('replaces the local tables with the latest snapshot and fills excluded NOT NULL columns', function (): void {
     serveSnapshot($this->tables, $this->chunks);
 
     $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
@@ -121,16 +121,16 @@ it('downloads only the chunks missing from the local cache', function (): void {
     expect($calls->downloaded)->toHaveCount(2);
 });
 
-it('refuses a chunk whose content does not match its hash, and leaves the base untouched', function (): void {
+it('refuses a chunk whose content does not match its hash, and leaves the database untouched', function (): void {
     $chunks = $this->chunks;
     $chunks[hash('sha256', $this->users)] = $this->orders;
     serveSnapshot($this->tables, $chunks);
 
     $this->artisan('anonito:pull', ['--force' => true])
-        ->expectsOutputToContain('Bloc corrompu')
+        ->expectsOutputToContain('Corrupted chunk')
         ->assertFailed();
 
-    expect(DB::table('users')->value('email'))->toBe('ancien@local.test');
+    expect(DB::table('users')->value('email'))->toBe('old@local.test');
 });
 
 it('restores only the requested tables', function (): void {
@@ -142,7 +142,7 @@ it('restores only the requested tables', function (): void {
         ->and(DB::table('orders')->count())->toBe(0);
 });
 
-it('writes a local login on the first account, in the local base only', function (): void {
+it('writes a local login on the first account, in the local database only', function (): void {
     serveSnapshot($this->tables, $this->chunks);
 
     $this->artisan('anonito:pull', ['--force' => true, '--login' => 'dev@ctrlweb.test', '--password' => 'secret-local'])
@@ -161,10 +161,10 @@ it('asks for confirmation before replacing the tables', function (): void {
     serveSnapshot($this->tables, $this->chunks);
 
     $this->artisan('anonito:pull')
-        ->expectsConfirmation('Les tables de la version seront vidées puis remplies dans la base locale. Continuer ?', 'no')
+        ->expectsConfirmation('The snapshot tables will be emptied, then filled in the local database. Continue?', 'no')
         ->assertFailed();
 
-    expect(DB::table('users')->value('email'))->toBe('ancien@local.test');
+    expect(DB::table('users')->value('email'))->toBe('old@local.test');
 });
 
 it('refuses to run on a source, in production, or with a source token', function (): void {
@@ -179,12 +179,12 @@ it('refuses to run on a source, in production, or with a source token', function
     serveSnapshot($this->tables, $this->chunks, role: 'source');
     $this->artisan('anonito:pull', ['--force' => true])->assertFailed();
 
-    expect(DB::table('users')->value('email'))->toBe('ancien@local.test');
+    expect(DB::table('users')->value('email'))->toBe('old@local.test');
 });
 
 /**
- * Version chiffrée de bout en bout pour ce poste : blocs chiffrés avec une clé des blocs,
- * elle-même enveloppée pour la clé publique du poste.
+ * Snapshot end-to-end encrypted for this workstation: chunks encrypted with a chunk key,
+ * itself wrapped for the workstation's public key.
  *
  * @return array{tables: list<array<string, mixed>>, chunks: array<string, string>, wrapped_key: string}
  */
@@ -207,7 +207,7 @@ function encryptedVersion(KeyPair $workstation, string $users, string $orders): 
     ];
 }
 
-it('decrypts an end-to-end version with the key of this workstation', function (): void {
+it('decrypts an end-to-end snapshot with the key of this workstation', function (): void {
     $workstation = (new PhpXWing)->generateKeyPair();
     config()->set('anonito.encryption.secret_key', 'base64:'.base64_encode($workstation->secretKey));
     $version = encryptedVersion($workstation, $this->users, $this->orders);
@@ -222,7 +222,7 @@ it('decrypts an end-to-end version with the key of this workstation', function (
         ->and(ChunkCipher::isEncrypted($cached))->toBeTrue();
 });
 
-it('leaves the base untouched when the version was wrapped for another key', function (): void {
+it('leaves the database untouched when the snapshot was wrapped for another key', function (): void {
     $kem = new PhpXWing;
     config()->set('anonito.encryption.secret_key', 'base64:'.base64_encode($kem->generateKeyPair()->secretKey));
     $version = encryptedVersion($kem->generateKeyPair(), $this->users, $this->orders);
@@ -232,7 +232,7 @@ it('leaves the base untouched when the version was wrapped for another key', fun
         ->expectsOutputToContain('anonito:key --sync')
         ->assertFailed();
 
-    expect(DB::table('users')->value('email'))->toBe('ancien@local.test');
+    expect(DB::table('users')->value('email'))->toBe('old@local.test');
 });
 
 it('asks for a key when this workstation has none', function (): void {
@@ -243,12 +243,12 @@ it('asks for a key when this workstation has none', function (): void {
         ->expectsOutputToContain('anonito:key')
         ->assertFailed();
 
-    expect(DB::table('users')->value('email'))->toBe('ancien@local.test');
+    expect(DB::table('users')->value('email'))->toBe('old@local.test');
 });
 
 it('explains what to do when anonito has no key for this workstation', function (bool $hasPublicKey, string $message): void {
     Http::fake([
-        'anonito.test/api/v1/environment' => Http::response(['data' => ['name' => 'Poste', 'role' => 'workstation', 'has_public_key' => $hasPublicKey]]),
+        'anonito.test/api/v1/environment' => Http::response(['data' => ['name' => 'Workstation', 'role' => 'workstation', 'has_public_key' => $hasPublicKey]]),
         'anonito.test/api/v1/snapshots/latest' => Http::response(['message' => 'Cette version est chiffrée de bout en bout sans clé pour ce poste.'], 409),
     ]);
 
@@ -256,11 +256,11 @@ it('explains what to do when anonito has no key for this workstation', function 
         ->expectsOutputToContain($message)
         ->assertFailed();
 })->with([
-    'key declared after the version' => [true, 'chiffrée avant que la clé de ce poste soit déclarée'],
-    'no key declared' => [false, 'ce poste n\'a pas déclaré de clé'],
+    'key declared after the snapshot' => [true, 'encrypted before this workstation\'s key was declared'],
+    'no key declared' => [false, 'this workstation has not declared a key'],
 ]);
 
-it('refuses an encrypted chunk in a version encrypted at rest', function (): void {
+it('refuses an encrypted chunk in a snapshot encrypted at rest', function (): void {
     $cipher = new ChunkCipher(random_bytes(32));
     $encrypted = $cipher->encrypt($this->users);
     $tables = [['name' => 'users', 'primary_key' => ['id'], 'columns' => ['id', 'email', 'name', 'password'], 'rows' => 2,
@@ -268,7 +268,7 @@ it('refuses an encrypted chunk in a version encrypted at rest', function (): voi
     serveSnapshot($tables, [hash('sha256', $encrypted) => $encrypted]);
 
     $this->artisan('anonito:pull', ['--force' => true])
-        ->expectsOutputToContain('ne l\'annonce pas')
+        ->expectsOutputToContain('does not declare it')
         ->assertFailed();
 });
 
@@ -284,7 +284,7 @@ it('purges the restored tables and the chunk cache', function (): void {
 });
 
 /**
- * Entrée de manifeste d'une table à un seul bloc.
+ * Manifest entry of a single-chunk table.
  *
  * @param  list<string>  $columns
  * @return array<string, mixed>
@@ -298,7 +298,7 @@ function tableEntry(string $name, array $columns, string $chunk, int $rows): arr
 function skipUnlessPostgres(): void
 {
     if (DB::connection()->getDriverName() !== 'pgsql') {
-        test()->markTestSkipped('Comportement propre à PostgreSQL.');
+        test()->markTestSkipped('PostgreSQL-specific behaviour.');
     }
 }
 
@@ -329,23 +329,23 @@ it('lets the local application create rows after a restore', function (): void {
     serveSnapshot($this->tables, $this->chunks);
     $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
 
-    $id = DB::table('users')->insertGetId(['email' => 'nouveau@local.test', 'name' => 'Nouveau', 'password' => 'x', 'api_secret' => 'y']);
+    $id = DB::table('users')->insertGetId(['email' => 'new@local.test', 'name' => 'New', 'password' => 'x', 'api_secret' => 'y']);
 
     expect($id)->toBe(3);
 });
 
-it('leaves the base untouched when a partial restore would orphan local rows', function (): void {
+it('leaves the database untouched when a partial restore would orphan local rows', function (): void {
     skipUnlessPostgres();
 
-    DB::table('users')->insert(['id' => 9, 'email' => 'neuf@local.test', 'name' => 'Neuf', 'password' => 'x', 'api_secret' => 'y']);
+    DB::table('users')->insert(['id' => 9, 'email' => 'nine@local.test', 'name' => 'Nine', 'password' => 'x', 'api_secret' => 'y']);
     DB::table('orders')->insert(['id' => 1, 'user_id' => 9, 'total' => '1.00']);
     serveSnapshot($this->tables, $this->chunks);
 
     $this->artisan('anonito:pull', ['--force' => true, '--tables' => ['users']])
-        ->expectsOutputToContain('clé étrangère')
+        ->expectsOutputToContain('foreign key')
         ->assertFailed();
 
-    expect(DB::table('users')->orderBy('id')->pluck('email')->all())->toBe(['ancien@local.test', 'neuf@local.test'])
+    expect(DB::table('users')->orderBy('id')->pluck('email')->all())->toBe(['old@local.test', 'nine@local.test'])
         ->and(DB::table('orders')->value('user_id'))->toBe(9);
 });
 
@@ -357,17 +357,17 @@ it('restores the identifiers of a GENERATED ALWAYS identity column, and keeps it
         $table->string('label');
     });
 
-    $tags = chunkOf([[5, 'rouge'], [7, 'vert']]);
+    $tags = chunkOf([[5, 'red'], [7, 'green']]);
     serveSnapshot([tableEntry('tags', ['id', 'label'], $tags, 2)], [hash('sha256', $tags) => $tags]);
 
     $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
 
     expect(DB::table('tags')->orderBy('id')->pluck('id')->all())->toBe([5, 7])
-        ->and(DB::table('tags')->insertGetId(['label' => 'bleu']))->toBe(8)
-        ->and(fn () => DB::table('tags')->insert(['id' => 20, 'label' => 'gris']))->toThrow(QueryException::class);
+        ->and(DB::table('tags')->insertGetId(['label' => 'blue']))->toBe(8)
+        ->and(fn () => DB::table('tags')->insert(['id' => 20, 'label' => 'grey']))->toThrow(QueryException::class);
 });
 
-it('keeps the foreign keys of the local base as they were', function (): void {
+it('keeps the foreign keys of the local database as they were', function (): void {
     skipUnlessPostgres();
 
     serveSnapshot($this->tables, $this->chunks);
@@ -382,7 +382,7 @@ it('does not empty other local tables that reference the purged ones', function 
         $table->foreignId('user_id')->nullable()->constrained();
         $table->string('text');
     });
-    DB::table('notes')->insert(['text' => 'locale']);
+    DB::table('notes')->insert(['text' => 'local']);
 
     serveSnapshot($this->tables, $this->chunks);
     $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();

@@ -8,14 +8,14 @@ use Ctrlweb\Anonito\Anonymization\Pseudonymizer;
 use RuntimeException;
 
 /**
- * Époque de la clé des blocs (source) : la clé est dérivée d'ANONITO_KEY et d'un
- * identifiant d'époque aléatoire, gardé dans le dossier de travail.
+ * Epoch of the chunk key (source): the key is derived from ANONITO_KEY and a random epoch
+ * identifier, kept in the working directory.
  *
- * Tant que les destinataires ne font que s'ajouter, l'époque reste la même et les blocs
- * inchangés gardent leur empreinte. Dès qu'un destinataire d'une version précédente
- * disparaît (poste révoqué, environnement supprimé), une nouvelle époque est tirée : il ne
- * peut pas lire les blocs suivants, et la synchronisation renvoie tout. Si le fichier se
- * perd, une nouvelle époque est tirée aussi : jamais de retour à une ancienne clé.
+ * As long as recipients are only added, the epoch stays the same and unchanged chunks keep
+ * their hash. As soon as a recipient of a previous snapshot is gone (revoked workstation,
+ * deleted environment), a new epoch is drawn: that recipient cannot read the following
+ * chunks, and the sync sends everything again. If the file is lost, a new epoch is drawn as
+ * well: there is never a return to an older key.
  */
 final class ContentKeyEpoch
 {
@@ -25,7 +25,7 @@ final class ContentKeyEpoch
     ) {}
 
     /**
-     * La clé des blocs pour ces destinataires, après rotation si l'un des précédents manque.
+     * The chunk key for these recipients, rotated if one of the previous ones is missing.
      *
      * @param  list<int>  $recipientIds
      * @return array{key: string, rotated: bool}
@@ -68,7 +68,7 @@ final class ContentKeyEpoch
         $directory = dirname($this->path);
 
         if (! is_dir($directory) && ! @mkdir($directory, 0700, true) && ! is_dir($directory)) {
-            throw new RuntimeException('Création du dossier impossible : '.$directory);
+            throw new RuntimeException('Unable to create the directory: '.$directory);
         }
 
         $temporary = $this->path.'.'.bin2hex(random_bytes(4)).'.tmp';
@@ -77,7 +77,7 @@ final class ContentKeyEpoch
         if (file_put_contents($temporary, $json) === false || ! chmod($temporary, 0600) || ! rename($temporary, $this->path)) {
             @unlink($temporary);
 
-            throw new RuntimeException("Écriture de l'époque de chiffrement impossible : ".$this->path);
+            throw new RuntimeException('Unable to write the encryption epoch: '.$this->path);
         }
     }
 }

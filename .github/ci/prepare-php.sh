@@ -1,6 +1,6 @@
 #!/bin/sh
-# Prépare l'image officielle php:<version>-cli pour la CI : extensions utiles au package et
-# Composer (installeur vérifié par sa signature SHA-384).
+# Prepares the official php:<version>-cli image for CI: the extensions the package needs and
+# Composer (installer verified against its SHA-384 signature).
 set -eu
 
 apt-get update -qq
@@ -15,7 +15,7 @@ php -r 'copy("https://getcomposer.org/installer", "/tmp/composer-setup.php");'
 actual="$(php -r 'echo hash_file("sha384", "/tmp/composer-setup.php");')"
 
 if [ "$expected" != "$actual" ]; then
-    echo 'Signature de l installeur Composer invalide' >&2
+    echo 'Invalid Composer installer signature' >&2
     exit 1
 fi
 

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Ctrlweb\Anonito\Anonymization;
 
 /**
- * Règles d'une table : les colonnes extraites (toutes sauf `exclude`), dans l'ordre servi.
+ * Rules of a table: the extracted columns (all but `exclude`), in the order served.
  */
 final readonly class TableRules
 {
@@ -41,10 +41,10 @@ final readonly class TableRules
     }
 
     /**
-     * Les règles servies n'indiquent pas si une colonne accepte NULL : on le complète avec le
-     * schéma local (stratégie `null` sur une colonne NOT NULL).
+     * The served rules do not say whether a column accepts NULL: this is filled in from the
+     * local schema (`null` strategy on a NOT NULL column).
      *
-     * @param  array<string, bool>  $nullable  par nom de colonne
+     * @param  array<string, bool>  $nullable  by column name
      */
     public function withNullability(array $nullable): self
     {
@@ -70,7 +70,7 @@ final readonly class TableRules
     }
 
     /**
-     * Une table dont aucune colonne n'est extraite n'est pas envoyée du tout.
+     * A table with no extracted column is not sent at all.
      */
     public function isExtracted(): bool
     {

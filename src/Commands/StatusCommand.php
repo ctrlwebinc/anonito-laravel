@@ -9,13 +9,13 @@ use Ctrlweb\Anonito\Client\AnonitoClient;
 use Illuminate\Console\Command;
 
 /**
- * Vérifie la connexion à anonito et décrit l'environnement apparié.
+ * Checks the connection to anonito and describes the paired environment.
  */
 class StatusCommand extends Command
 {
     protected $signature = 'anonito:status';
 
-    protected $description = 'Vérifie la connexion à anonito et décrit l\'environnement apparié';
+    protected $description = 'Check the connection to anonito and describe the paired environment';
 
     public function handle(AnonitoClient $client): int
     {
@@ -31,14 +31,14 @@ class StatusCommand extends Command
         $application = is_array($environment['application'] ?? null) ? $environment['application'] : [];
         $role = (string) ($environment['role'] ?? '');
 
-        $this->components->twoColumnDetail('Environnement', (string) ($environment['name'] ?? ''));
-        $this->components->twoColumnDetail('Rôle', $role);
+        $this->components->twoColumnDetail('Environment', (string) ($environment['name'] ?? ''));
+        $this->components->twoColumnDetail('Role', $role);
         $this->components->twoColumnDetail('Application', (string) ($application['name'] ?? ''));
-        $this->components->twoColumnDetail('Chiffrement', (string) ($application['snapshot_encryption'] ?? ''));
-        $this->components->twoColumnDetail('Version de l\'API', (string) ($environment['api_version'] ?? ''));
+        $this->components->twoColumnDetail('Encryption', (string) ($application['snapshot_encryption'] ?? ''));
+        $this->components->twoColumnDetail('API version', (string) ($environment['api_version'] ?? ''));
 
         if ($role === 'source') {
-            $this->components->twoColumnDetail('Clé de pseudonymisation', filled(config('anonito.key')) ? 'présente' : '<fg=red>absente</>');
+            $this->components->twoColumnDetail('Pseudonymization key', filled(config('anonito.key')) ? 'present' : '<fg=red>missing</>');
         }
 
         return self::SUCCESS;

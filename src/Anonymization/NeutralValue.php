@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Ctrlweb\Anonito\Anonymization;
 
 /**
- * Valeur neutre acceptée par une colonne NOT NULL d'un type donné : 0, chaîne vide, date
- * origine, objet JSON vide, et pour PostgreSQL UUID nul, tableau vide ou adresse nulle. Sert
- * à l'anonymisation (`null` sur une colonne NOT NULL) et à la restauration (colonne exclue
- * mais obligatoire en local). Les types sont ceux que Laravel lit dans le schéma.
+ * Neutral value accepted by a NOT NULL column of a given type: 0, empty string, epoch date,
+ * empty JSON object, and on PostgreSQL the nil UUID, an empty array or a zero address. Used
+ * by anonymization (`null` on a NOT NULL column) and by restore (a column that is excluded
+ * but required locally). The types are those Laravel reads from the schema.
  */
 final class NeutralValue
 {

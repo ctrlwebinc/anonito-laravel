@@ -6,7 +6,7 @@ use Ctrlweb\Anonito\Support\EnvironmentFile;
 
 beforeEach(function (): void {
     $this->path = tempnam(sys_get_temp_dir(), 'anonito-env');
-    file_put_contents($this->path, "APP_NAME=Boutique\nANONITO_TOKEN=old\nDB_HOST=mysql\n");
+    file_put_contents($this->path, "APP_NAME=Shop\nANONITO_TOKEN=old\nDB_HOST=mysql\n");
     $this->env = new EnvironmentFile($this->path);
 });
 
@@ -17,7 +17,7 @@ afterEach(function (): void {
 it('replaces an existing variable in place', function (): void {
     $this->env->set('ANONITO_TOKEN', 'new');
 
-    expect(file_get_contents($this->path))->toBe("APP_NAME=Boutique\nANONITO_TOKEN=new\nDB_HOST=mysql\n");
+    expect(file_get_contents($this->path))->toBe("APP_NAME=Shop\nANONITO_TOKEN=new\nDB_HOST=mysql\n");
 });
 
 it('appends a missing variable and quotes values that need it', function (): void {

@@ -14,11 +14,10 @@ use Illuminate\Database\Query\Builder;
 use Pdo\Mysql;
 
 /**
- * Lit une table de la source dans l'ordre de sa clé primaire, anonymise chaque ligne en
- * mémoire et la range dans des blocs. Les frontières des blocs sont définies par le
- * contenu : passé `minBytes`, on coupe après la première ligne dont l'empreinte HMAC de la
- * clé remplit la condition, si bien qu'une insertion au milieu de la table ne change que
- * son bloc. Une table sans clé primaire est découpée selon la taille seulement.
+ * Reads a source table in primary key order, anonymizes each row in memory and packs it
+ * into chunks. Chunk boundaries are content-defined: past `minBytes`, the chunk is cut after
+ * the first row whose key HMAC meets the condition, so an insertion in the middle of the
+ * table only changes its own chunk. A table without a primary key is split by size only.
  */
 final class TableExtractor
 {
@@ -73,8 +72,8 @@ final class TableExtractor
     }
 
     /**
-     * Compresse le tampon, le chiffre en bout en bout s'il le faut, et range le bloc dans le
-     * magasin local.
+     * Compresses the buffer, encrypts it end-to-end if needed, and stores the chunk in the
+     * local store.
      */
     private function seal(string $buffer, int $rows): Chunk
     {
@@ -103,8 +102,8 @@ final class TableExtractor
     }
 
     /**
-     * PDO pgsql lit les colonnes `bytea` comme des flux : on en lit les octets, pour que
-     * l'anonymisation et l'encodage des blocs voient la valeur.
+     * PDO pgsql reads `bytea` columns as streams: their bytes are read so that anonymization
+     * and chunk encoding see the value.
      *
      * @param  array<string, mixed>  $row
      * @return array<string, mixed>
@@ -121,9 +120,9 @@ final class TableExtractor
     }
 
     /**
-     * Lit en un seul passage une table sans clé primaire, sans jamais la charger en entier en
-     * mémoire : PDO garde par défaut tout le résultat côté client, même avec `cursor()`.
-     * Aucune autre requête ne passe sur la connexion pendant la lecture d'une table.
+     * Reads a table without a primary key in a single pass, without ever loading it whole
+     * into memory: by default PDO keeps the full result client-side, even with `cursor()`.
+     * No other query runs on the connection while a table is being read.
      *
      * @param  list<string>  $columns
      * @return \Generator<int, array<string, mixed>>
@@ -144,8 +143,8 @@ final class TableExtractor
     }
 
     /**
-     * Curseur côté serveur : PostgreSQL envoie les lignes par lots de `batchSize`. Un curseur
-     * ne vit que dans une transaction (en lecture seule, annulée à la fin).
+     * Server-side cursor: PostgreSQL sends rows in batches of `batchSize`. A cursor only lives
+     * inside a transaction (read-only, rolled back at the end).
      *
      * @return \Generator<int, array<string, mixed>>
      */
@@ -170,8 +169,8 @@ final class TableExtractor
     }
 
     /**
-     * Requête sans tampon : MySQL et MariaDB envoient les lignes au fil de la lecture. Le
-     * mode tampon est rétabli ensuite, même si la lecture s'arrête en route.
+     * Unbuffered query: MySQL and MariaDB send rows as they are read. Buffered mode is
+     * restored afterwards, even if reading stops halfway.
      *
      * @return \Generator<int, array<string, mixed>>
      */
@@ -199,7 +198,7 @@ final class TableExtractor
     }
 
     /**
-     * Pagination par clé (jamais d'OFFSET) ; lecture en flux sans clé primaire.
+     * Keyset pagination (never OFFSET); streamed read without a primary key.
      *
      * @param  list<string>  $columns
      * @param  list<string>  $primaryKey

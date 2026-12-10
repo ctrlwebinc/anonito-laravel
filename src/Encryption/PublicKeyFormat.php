@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Ctrlweb\Anonito\Encryption;
 
 /**
- * Format d'échange des clés publiques avec anonito : `xwing1:` suivi des 1216 octets de la
- * clé en base64 standard.
+ * Format in which public keys are exchanged with anonito: `xwing1:` followed by the 1216
+ * bytes of the key in standard base64.
  */
 final class PublicKeyFormat
 {
@@ -15,7 +15,7 @@ final class PublicKeyFormat
     public static function encode(string $publicKey): string
     {
         if (strlen($publicKey) !== Kem::PUBLIC_KEY_BYTES) {
-            throw new EncryptionException('La clé publique X-Wing doit faire '.Kem::PUBLIC_KEY_BYTES.' octets.');
+            throw new EncryptionException('The X-Wing public key must be '.Kem::PUBLIC_KEY_BYTES.' bytes long.');
         }
 
         return self::PREFIX.base64_encode($publicKey);
@@ -24,13 +24,13 @@ final class PublicKeyFormat
     public static function decode(string $encoded): string
     {
         if (! str_starts_with($encoded, self::PREFIX)) {
-            throw new EncryptionException('Clé publique inattendue : le préfixe '.self::PREFIX.' manque.');
+            throw new EncryptionException('Unexpected public key: the '.self::PREFIX.' prefix is missing.');
         }
 
         $publicKey = base64_decode(substr($encoded, strlen(self::PREFIX)), true);
 
         if ($publicKey === false || strlen($publicKey) !== Kem::PUBLIC_KEY_BYTES) {
-            throw new EncryptionException('Clé publique illisible : '.Kem::PUBLIC_KEY_BYTES.' octets en base64 attendus.');
+            throw new EncryptionException('Unreadable public key: expected '.Kem::PUBLIC_KEY_BYTES.' bytes in base64.');
         }
 
         return $publicKey;

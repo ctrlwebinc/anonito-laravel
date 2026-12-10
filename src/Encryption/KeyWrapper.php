@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Ctrlweb\Anonito\Encryption;
 
 /**
- * Enveloppe la clé des blocs pour un destinataire avec sa clé publique X-Wing.
+ * Wraps the chunk key for a recipient with their X-Wing public key.
  *
- * Le secret partagé X-Wing donne, par HKDF-SHA256, une clé AES-256-GCM qui chiffre la clé
- * des blocs ; le chiffré X-Wing sert de données associées. Format v1 : `xwing1:` puis, en
- * base64, chiffré X-Wing (1120 octets) | nonce (12) | clé chiffrée (32) | étiquette (16).
+ * The X-Wing shared secret yields, through HKDF-SHA256, an AES-256-GCM key that encrypts the
+ * chunk key; the X-Wing ciphertext is used as associated data. Format v1: `xwing1:` followed,
+ * in base64, by X-Wing ciphertext (1120 bytes) | nonce (12) | encrypted key (32) | tag (16).
  */
 final class KeyWrapper
 {
@@ -26,7 +26,7 @@ final class KeyWrapper
     public function wrap(#[\SensitiveParameter] string $contentKey, string $publicKey): string
     {
         if (strlen($contentKey) !== self::KEY_BYTES) {
-            throw new EncryptionException('La clé à envelopper doit faire 32 octets.');
+            throw new EncryptionException('The key to wrap must be 32 bytes long.');
         }
 
         $encapsulation = $this->kem->encapsulate($publicKey);
@@ -35,7 +35,7 @@ final class KeyWrapper
         $wrapped = openssl_encrypt($contentKey, 'aes-256-gcm', $this->wrappingKey($encapsulation->sharedSecret), OPENSSL_RAW_DATA, $nonce, $tag, $encapsulation->ciphertext, self::TAG_BYTES);
 
         if ($wrapped === false) {
-            throw new EncryptionException('Enveloppement de la clé impossible.');
+            throw new EncryptionException('Unable to wrap the key.');
         }
 
         return self::PREFIX.base64_encode($encapsulation->ciphertext.$nonce.$wrapped.$tag);
@@ -46,7 +46,7 @@ final class KeyWrapper
         $bytes = str_starts_with($wrapped, self::PREFIX) ? base64_decode(substr($wrapped, strlen(self::PREFIX)), true) : false;
 
         if ($bytes === false || strlen($bytes) !== Kem::CIPHERTEXT_BYTES + self::NONCE_BYTES + self::KEY_BYTES + self::TAG_BYTES) {
-            throw new EncryptionException('Clé enveloppée illisible : format xwing1 attendu.');
+            throw new EncryptionException('Unreadable wrapped key: expected the xwing1 format.');
         }
 
         $kemCiphertext = substr($bytes, 0, Kem::CIPHERTEXT_BYTES);
@@ -58,7 +58,7 @@ final class KeyWrapper
         $contentKey = openssl_decrypt($encryptedKey, 'aes-256-gcm', $this->wrappingKey($sharedSecret), OPENSSL_RAW_DATA, $nonce, $tag, $kemCiphertext);
 
         if ($contentKey === false) {
-            throw new EncryptionException("Cette clé n'a pas été enveloppée pour ce poste, ou elle est altérée.");
+            throw new EncryptionException('This key was not wrapped for this workstation, or it has been tampered with.');
         }
 
         return $contentKey;

@@ -9,22 +9,21 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 
 /**
- * Vide des tables de la base locale puis les fait remplir, clés étrangères suspendues.
+ * Empties tables of the local database, then has them filled, with foreign keys suspended.
  *
- * MySQL, MariaDB et SQLite savent suspendre les clés étrangères le temps de l'opération.
- * PostgreSQL ne suspend que les contraintes reportables, et le `TRUNCATE … CASCADE` de
- * Laravel viderait d'autres tables. Sous PostgreSQL, tout se passe donc dans une seule
- * transaction :
+ * MySQL, MariaDB and SQLite can suspend foreign keys for the duration of the operation.
+ * PostgreSQL only defers deferrable constraints, and Laravel's `TRUNCATE … CASCADE` would
+ * empty other tables. On PostgreSQL, everything therefore happens in a single transaction:
  *
- * - les clés étrangères qui touchent ces tables deviennent reportables le temps du
- *   remplissage, et ne sont vérifiées qu'à la fin : l'ordre des tables et des lignes ne
- *   compte plus, une clé étrangère vers la même table comprise ;
- * - les colonnes d'identité `GENERATED ALWAYS` acceptent les identifiants de la version ;
- * - les tables sont vidées sans cascade ;
- * - les séquences repartent après le plus grand identifiant restauré.
+ * - the foreign keys that touch these tables become deferrable while they are filled, and
+ *   are only checked at the end: the order of tables and rows no longer matters, including
+ *   for a foreign key to the same table;
+ * - `GENERATED ALWAYS` identity columns accept the snapshot's IDs;
+ * - the tables are emptied without cascading;
+ * - sequences restart after the highest restored ID.
  *
- * Si le résultat viole une clé étrangère locale (restauration partielle avec --tables, par
- * exemple), la transaction est annulée et la base locale reste intacte.
+ * If the result violates a local foreign key (a partial restore with --tables, for
+ * example), the transaction is rolled back and the local database is left untouched.
  */
 final class TableReplacer
 {
@@ -34,7 +33,7 @@ final class TableReplacer
 
     /**
      * @param  list<string>  $tables
-     * @param  callable(): void  $fill  remplit les tables, une fois vidées
+     * @param  callable(): void  $fill  fills the tables once they are emptied
      */
     public function replace(array $tables, callable $fill): void
     {
@@ -91,9 +90,9 @@ final class TableReplacer
             $this->connection->statement('set constraints all immediate');
         } catch (QueryException $exception) {
             throw new RestoreFailure(
-                'Le résultat violerait une clé étrangère de la base locale ; rien n\'a été modifié. '
-                .'Une restauration partielle (--tables) laisse-t-elle des lignes orphelines ? '
-                .'Détail : '.($exception->errorInfo[2] ?? $exception->getMessage()),
+                'The result would violate a foreign key of the local database; nothing was changed. '
+                .'Does a partial restore (--tables) leave orphaned rows? '
+                .'Details: '.($exception->errorInfo[2] ?? $exception->getMessage()),
                 previous: $exception,
             );
         }
@@ -110,9 +109,9 @@ final class TableReplacer
     }
 
     /**
-     * Un seul `TRUNCATE` pour toutes les tables, sans cascade. Si une autre table locale y
-     * fait référence, PostgreSQL refuserait le `TRUNCATE` : on supprime alors les lignes,
-     * et la vérification de fin dira si la nouvelle version les satisfait encore.
+     * A single `TRUNCATE` for all the tables, without cascading. If another local table
+     * references them, PostgreSQL would refuse the `TRUNCATE`: the rows are deleted instead,
+     * and the final check tells whether the new snapshot still satisfies those references.
      *
      * @param  list<string>  $tables
      * @param  list<array{name: string, table: string, referenced: string, deferrable: bool}>  $foreignKeys
@@ -137,7 +136,7 @@ final class TableReplacer
     }
 
     /**
-     * Clés étrangères du schéma courant qui partent de ces tables ou y mènent.
+     * Foreign keys of the current schema that start from or point to these tables.
      *
      * @param  list<string>  $tables
      * @return list<array{name: string, table: string, referenced: string, deferrable: bool}>
@@ -163,7 +162,7 @@ final class TableReplacer
     }
 
     /**
-     * Colonnes `GENERATED ALWAYS AS IDENTITY` de ces tables.
+     * `GENERATED ALWAYS AS IDENTITY` columns of these tables.
      *
      * @param  list<string>  $tables
      * @return list<array{table: string, column: string}>
@@ -179,9 +178,9 @@ final class TableReplacer
     }
 
     /**
-     * Fait repartir chaque séquence (serial ou identité) après le plus grand identifiant
-     * restauré : les identifiants de la version sont insérés tels quels, et la prochaine
-     * création locale entrerait sinon en collision avec eux.
+     * Restarts each sequence (serial or identity) after the highest restored ID: the
+     * snapshot's IDs are inserted as is, and the next local insert would otherwise collide
+     * with them.
      *
      * @param  list<string>  $tables
      */

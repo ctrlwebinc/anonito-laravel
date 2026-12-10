@@ -8,7 +8,7 @@ use Illuminate\Http\Client\Response;
 use RuntimeException;
 
 /**
- * Réponse d'erreur du service anonito. Le message vient du service quand il en donne un.
+ * Error response from the anonito service. The message comes from the service when it provides one.
  */
 final class AnonitoApiException extends RuntimeException
 {
@@ -29,13 +29,13 @@ final class AnonitoApiException extends RuntimeException
         $payload = (array) ($response->json() ?? []);
         $message = is_string($payload['message'] ?? null) && $payload['message'] !== ''
             ? $payload['message']
-            : 'Réponse inattendue d\'anonito (HTTP '.$response->status().').';
+            : 'Unexpected response from anonito (HTTP '.$response->status().').';
 
         return new self($message, $response->status(), $payload);
     }
 
     public static function notConfigured(): self
     {
-        return new self('Ce poste n\'est pas apparié : lancez `php artisan anonito:pair`.', 0);
+        return new self('This workstation is not paired: run `php artisan anonito:pair`.', 0);
     }
 }

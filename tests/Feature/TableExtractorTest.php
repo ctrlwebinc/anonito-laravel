@@ -17,16 +17,16 @@ use Illuminate\Support\Facades\Schema;
 use Pdo\Mysql;
 
 /**
- * Une table sans clé primaire se lit d'un seul passage : en flux, pour ne jamais charger
- * toute la table en mémoire (curseur serveur sous PostgreSQL, requête sans tampon sous
- * MySQL et MariaDB).
+ * A table without a primary key is read in a single pass: streamed, so the whole table is
+ * never loaded into memory (server-side cursor on PostgreSQL, unbuffered query on MySQL and
+ * MariaDB).
  */
 beforeEach(function (): void {
     Schema::create('events', function (Blueprint $table): void {
         $table->string('label');
     });
 
-    DB::table('events')->insert(array_map(fn (int $index): array => ['label' => 'évènement '.$index], range(1, 5)));
+    DB::table('events')->insert(array_map(fn (int $index): array => ['label' => 'event '.$index], range(1, 5)));
 
     $this->store = new ChunkStore(sys_get_temp_dir().'/anonito-extract-'.bin2hex(random_bytes(4)));
     $pseudonymizer = new Pseudonymizer(str_repeat('k', 32));
@@ -57,14 +57,14 @@ it('reads every row of a table without a primary key, and leaves the connection 
     $result = $this->extractor->extract($this->rules);
 
     expect($result['rows'])->toBe(5)
-        ->and(labelsOf($result['chunks'], $this->store))->toBe(array_map(fn (int $index): string => 'évènement '.$index, range(1, 5)))
+        ->and(labelsOf($result['chunks'], $this->store))->toBe(array_map(fn (int $index): string => 'event '.$index, range(1, 5)))
         ->and(DB::table('events')->count())->toBe(5)
         ->and(DB::transactionLevel())->toBe(0);
 });
 
 it('fetches a table without a primary key through a server-side cursor on PostgreSQL', function (): void {
     if (DB::connection()->getDriverName() !== 'pgsql') {
-        $this->markTestSkipped('Curseur propre à PostgreSQL.');
+        $this->markTestSkipped('PostgreSQL-specific cursor.');
     }
 
     $queries = [];
@@ -79,7 +79,7 @@ it('fetches a table without a primary key through a server-side cursor on Postgr
 
 it('reads a table without a primary key unbuffered on MySQL and MariaDB, then buffers again', function (): void {
     if (! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
-        $this->markTestSkipped('Lecture sans tampon propre à MySQL et MariaDB.');
+        $this->markTestSkipped('Unbuffered read specific to MySQL and MariaDB.');
     }
 
     $attribute = class_exists(Mysql::class) ? Mysql::ATTR_USE_BUFFERED_QUERY : PDO::MYSQL_ATTR_USE_BUFFERED_QUERY;
