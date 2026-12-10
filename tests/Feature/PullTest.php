@@ -7,6 +7,7 @@ use Ctrlweb\Anonito\Encryption\KeyPair;
 use Ctrlweb\Anonito\Encryption\KeyWrapper;
 use Ctrlweb\Anonito\Encryption\PhpXWing;
 use Ctrlweb\Anonito\Snapshot\ChunkCodec;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -280,4 +281,112 @@ it('purges the restored tables and the chunk cache', function (): void {
     expect(DB::table('users')->count())->toBe(0)
         ->and(DB::table('orders')->count())->toBe(0)
         ->and(is_dir(config('anonito.storage_path').'/cache'))->toBeFalse();
+});
+
+/**
+ * Entrée de manifeste d'une table à un seul bloc.
+ *
+ * @param  list<string>  $columns
+ * @return array<string, mixed>
+ */
+function tableEntry(string $name, array $columns, string $chunk, int $rows): array
+{
+    return ['name' => $name, 'primary_key' => ['id'], 'columns' => $columns, 'rows' => $rows,
+        'chunks' => [['hash' => hash('sha256', $chunk), 'size' => strlen($chunk), 'rows' => $rows]]];
+}
+
+function skipUnlessPostgres(): void
+{
+    if (DB::connection()->getDriverName() !== 'pgsql') {
+        test()->markTestSkipped('Comportement propre à PostgreSQL.');
+    }
+}
+
+it('restores tables in the order of the manifest, a referencing table before its parent', function (): void {
+    serveSnapshot(array_reverse($this->tables), $this->chunks);
+
+    $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
+
+    expect(DB::table('users')->count())->toBe(2)
+        ->and(DB::table('orders')->count())->toBe(3);
+});
+
+it('restores a table that references itself, children before their parent', function (): void {
+    Schema::create('categories', function (Blueprint $table): void {
+        $table->id();
+        $table->foreignId('parent_id')->nullable()->constrained('categories');
+    });
+
+    $categories = chunkOf([[1, 2], [2, null]]);
+    serveSnapshot([tableEntry('categories', ['id', 'parent_id'], $categories, 2)], [hash('sha256', $categories) => $categories]);
+
+    $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
+
+    expect(DB::table('categories')->where('id', 1)->value('parent_id'))->toBe(2);
+});
+
+it('lets the local application create rows after a restore', function (): void {
+    serveSnapshot($this->tables, $this->chunks);
+    $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
+
+    $id = DB::table('users')->insertGetId(['email' => 'nouveau@local.test', 'name' => 'Nouveau', 'password' => 'x', 'api_secret' => 'y']);
+
+    expect($id)->toBe(3);
+});
+
+it('leaves the base untouched when a partial restore would orphan local rows', function (): void {
+    skipUnlessPostgres();
+
+    DB::table('users')->insert(['id' => 9, 'email' => 'neuf@local.test', 'name' => 'Neuf', 'password' => 'x', 'api_secret' => 'y']);
+    DB::table('orders')->insert(['id' => 1, 'user_id' => 9, 'total' => '1.00']);
+    serveSnapshot($this->tables, $this->chunks);
+
+    $this->artisan('anonito:pull', ['--force' => true, '--tables' => ['users']])
+        ->expectsOutputToContain('clé étrangère')
+        ->assertFailed();
+
+    expect(DB::table('users')->orderBy('id')->pluck('email')->all())->toBe(['ancien@local.test', 'neuf@local.test'])
+        ->and(DB::table('orders')->value('user_id'))->toBe(9);
+});
+
+it('restores the identifiers of a GENERATED ALWAYS identity column, and keeps it so', function (): void {
+    skipUnlessPostgres();
+
+    Schema::create('tags', function (Blueprint $table): void {
+        $table->bigInteger('id')->generatedAs()->always()->primary();
+        $table->string('label');
+    });
+
+    $tags = chunkOf([[5, 'rouge'], [7, 'vert']]);
+    serveSnapshot([tableEntry('tags', ['id', 'label'], $tags, 2)], [hash('sha256', $tags) => $tags]);
+
+    $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
+
+    expect(DB::table('tags')->orderBy('id')->pluck('id')->all())->toBe([5, 7])
+        ->and(DB::table('tags')->insertGetId(['label' => 'bleu']))->toBe(8)
+        ->and(fn () => DB::table('tags')->insert(['id' => 20, 'label' => 'gris']))->toThrow(QueryException::class);
+});
+
+it('keeps the foreign keys of the local base as they were', function (): void {
+    skipUnlessPostgres();
+
+    serveSnapshot($this->tables, $this->chunks);
+    $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
+
+    expect(DB::table('pg_catalog.pg_constraint')->where('contype', 'f')->where('condeferrable', true)->count())->toBe(0);
+});
+
+it('does not empty other local tables that reference the purged ones', function (): void {
+    Schema::create('notes', function (Blueprint $table): void {
+        $table->id();
+        $table->foreignId('user_id')->nullable()->constrained();
+        $table->string('text');
+    });
+    DB::table('notes')->insert(['text' => 'locale']);
+
+    serveSnapshot($this->tables, $this->chunks);
+    $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
+    $this->artisan('anonito:pull', ['--purge' => true, '--force' => true])->assertSuccessful();
+
+    expect(DB::table('notes')->count())->toBe(1);
 });

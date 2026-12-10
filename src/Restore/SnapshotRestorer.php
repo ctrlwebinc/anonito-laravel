@@ -15,8 +15,8 @@ use Illuminate\Database\Connection;
 /**
  * Restaure une version anonymisée dans la base locale (poste ou serveur de test) : ne
  * télécharge que les blocs absents du cache, vérifie l'empreinte SHA-256 de chacun, puis
- * vide et remplit chaque table de la version, contraintes de clés étrangères suspendues.
- * Les tables locales absentes de la version ne sont pas touchées.
+ * vide et remplit les tables de la version, clés étrangères suspendues (voir
+ * TableReplacer). Les tables locales absentes de la version ne sont pas touchées.
  */
 class SnapshotRestorer
 {
@@ -54,27 +54,26 @@ class SnapshotRestorer
         }
 
         $builder = $this->connection->getSchemaBuilder();
-        $restored = [];
+        $present = [];
+
+        foreach ($tables as $table) {
+            if ($builder->hasTable($table['name'])) {
+                $present[] = $table;
+            } else {
+                $output(sprintf('%s : absente de la base locale (migrations à jour ?), ignorée.', $table['name']));
+            }
+        }
+
+        $restored = array_column($present, 'name');
         $total = 0;
 
-        $builder->disableForeignKeyConstraints();
-
-        try {
-            foreach ($tables as $table) {
-                if (! $builder->hasTable($table['name'])) {
-                    $output(sprintf('%s : absente de la base locale (migrations à jour ?), ignorée.', $table['name']));
-
-                    continue;
-                }
-
+        (new TableReplacer($this->connection))->replace($restored, function () use ($present, $output, $cipher, &$total): void {
+            foreach ($present as $table) {
                 $rows = $this->restoreTable($table, $output, $cipher);
-                $restored[] = $table['name'];
                 $total += $rows;
                 $output(sprintf('%s : %d ligne(s).', $table['name'], $rows));
             }
-        } finally {
-            $builder->enableForeignKeyConstraints();
-        }
+        });
 
         return ['tables' => $restored, 'rows' => $total];
     }
@@ -207,8 +206,6 @@ class SnapshotRestorer
                 $fillers[$name] = NeutralValue::for($column['type']);
             }
         }
-
-        $this->connection->table($table['name'])->truncate();
 
         $rows = 0;
         $batch = [];

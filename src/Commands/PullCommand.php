@@ -11,6 +11,7 @@ use Ctrlweb\Anonito\Encryption\EncryptionException;
 use Ctrlweb\Anonito\Encryption\WorkstationKey;
 use Ctrlweb\Anonito\Restore\RestoreFailure;
 use Ctrlweb\Anonito\Restore\SnapshotRestorer;
+use Ctrlweb\Anonito\Restore\TableReplacer;
 use Ctrlweb\Anonito\Snapshot\ChunkStore;
 use Illuminate\Console\Command;
 use Illuminate\Database\Connection;
@@ -209,16 +210,14 @@ class PullCommand extends Command
         }
 
         $builder = $connection->getSchemaBuilder();
-        $builder->disableForeignKeyConstraints();
+        $present = array_values(array_filter($tables, fn (string $table): bool => $builder->hasTable($table)));
 
         try {
-            foreach ($tables as $table) {
-                if ($builder->hasTable($table)) {
-                    $connection->table($table)->truncate();
-                }
-            }
-        } finally {
-            $builder->enableForeignKeyConstraints();
+            (new TableReplacer($connection))->replace($present, function (): void {});
+        } catch (RestoreFailure $exception) {
+            $this->components->error($exception->getMessage());
+
+            return self::FAILURE;
         }
 
         (new ChunkStore($this->cacheDirectory()))->purge();
