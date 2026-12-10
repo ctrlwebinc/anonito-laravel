@@ -129,3 +129,12 @@ php artisan vendor:publish --tag=anonito-config
 composer install
 composer check   # Pint, Larastan (niveau 6), Pest
 ```
+
+Les tests tournent sur SQLite en mémoire. Pour les faire tourner sur MySQL ou MariaDB (la
+CI le fait sur MySQL 8.4 et MariaDB 11.8), pointez-les vers une base **dédiée aux tests** :
+ses tables sont effacées avant chaque test.
+
+```bash
+DB_CONNECTION=mysql DB_HOST=127.0.0.1 DB_DATABASE=anonito_package_test \
+DB_USERNAME=anonito_test DB_PASSWORD=anonito_test composer test
+```
