@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Ctrlweb\Anonito\Encryption\PhpXWing;
+use Ctrlweb\Anonito\Encryption\PublicKeyFormat;
 use Ctrlweb\Anonito\Support\EnvironmentFile;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -131,6 +133,64 @@ it('stops when an owner refuses the workstation', function (): void {
         ->assertFailed();
 
     expect((string) file_get_contents($this->envPath))->not->toContain('ANONITO_TOKEN');
+});
+
+/**
+ * Clé publique envoyée avec la demande d'appariement.
+ */
+function sentPublicKey(): ?string
+{
+    $sent = Http::recorded(fn (Request $request): bool => $request->url() === 'https://anonito.test/api/v1/pairing')->first();
+
+    return $sent === null ? null : ($sent[0]['public_key'] ?? null);
+}
+
+it('declares a public key and keeps the secret key on a test environment', function (): void {
+    Http::fake([
+        'anonito.test/api/v1/pairing' => Http::response(ticket(), 201),
+        'anonito.test/api/v1/pairing/*' => Http::response(approved('workstation')),
+    ]);
+
+    $this->artisan('anonito:pair')
+        ->expectsOutputToContain('Clé de chiffrement de ce poste enregistrée')
+        ->assertSuccessful();
+
+    preg_match('/^ANONITO_SECRET_KEY=base64:(\S+)$/m', (string) file_get_contents($this->envPath), $matches);
+    $keyPair = (new PhpXWing)->keyPairFromSeed((string) base64_decode($matches[1] ?? '', true));
+
+    expect(sentPublicKey())->toBe(PublicKeyFormat::encode($keyPair->publicKey))
+        ->and(config('anonito.encryption.secret_key'))->toBe('base64:'.$matches[1]);
+});
+
+it('does not keep the secret key on a source', function (): void {
+    Http::fake([
+        'anonito.test/api/v1/pairing' => Http::response(ticket(), 201),
+        'anonito.test/api/v1/pairing/*' => Http::response(approved('source')),
+    ]);
+
+    $this->artisan('anonito:pair')->assertSuccessful();
+
+    expect(sentPublicKey())->toStartWith('xwing1:')
+        ->and((string) file_get_contents($this->envPath))->not->toContain('ANONITO_SECRET_KEY');
+});
+
+it('keeps the existing key when a workstation pairs again', function (): void {
+    $keyPair = (new PhpXWing)->generateKeyPair();
+    $secret = 'base64:'.base64_encode($keyPair->secretKey);
+    config()->set('anonito.token', 'old');
+    config()->set('anonito.encryption.secret_key', $secret);
+    file_put_contents($this->envPath, "APP_NAME=Boutique\nANONITO_SECRET_KEY={$secret}\n");
+    Http::fake([
+        'anonito.test/api/v1/pairing' => Http::response(ticket(), 201),
+        'anonito.test/api/v1/pairing/*' => Http::response(approved('workstation')),
+    ]);
+
+    $this->artisan('anonito:pair', ['--force' => true])
+        ->doesntExpectOutputToContain('Clé de chiffrement de ce poste enregistrée')
+        ->assertSuccessful();
+
+    expect(sentPublicKey())->toBe(PublicKeyFormat::encode($keyPair->publicKey))
+        ->and((string) file_get_contents($this->envPath))->toContain("ANONITO_SECRET_KEY={$secret}");
 });
 
 it('refuses to replace an existing token without --force', function (): void {

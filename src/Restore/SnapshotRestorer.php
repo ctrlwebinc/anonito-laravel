@@ -6,6 +6,8 @@ namespace Ctrlweb\Anonito\Restore;
 
 use Ctrlweb\Anonito\Anonymization\NeutralValue;
 use Ctrlweb\Anonito\Client\AnonitoClient;
+use Ctrlweb\Anonito\Encryption\ChunkCipher;
+use Ctrlweb\Anonito\Encryption\EncryptionException;
 use Ctrlweb\Anonito\Snapshot\ChunkCodec;
 use Ctrlweb\Anonito\Snapshot\ChunkStore;
 use Illuminate\Database\Connection;
@@ -31,20 +33,25 @@ class SnapshotRestorer
      * @param  array<string, mixed>  $snapshot  version avec son manifeste (`GET snapshots/{id}`)
      * @param  list<string>  $onlyTables  sous-ensemble à restaurer (vide : toutes)
      * @param  callable(string $message): void  $output
+     * @param  ChunkCipher|null  $cipher  clé des blocs d'une version chiffrée de bout en bout
      * @return array{tables: list<string>, rows: int}
      */
-    public function restore(array $snapshot, array $onlyTables, callable $output): array
+    public function restore(array $snapshot, array $onlyTables, callable $output, ?ChunkCipher $cipher = null): array
     {
         if (($snapshot['format'] ?? null) !== ChunkCodec::FORMAT) {
             throw new RestoreFailure('Format de version non pris en charge ('.json_encode($snapshot['format'] ?? null).') : mettez à jour ctrlwebinc/anonito.');
         }
 
-        if (($snapshot['encryption'] ?? null) === 'end_to_end' || ($snapshot['wrapped_key'] ?? null) !== null) {
-            throw new RestoreFailure('Cette version est chiffrée de bout en bout : pas encore prise en charge par cette version du package.');
+        if (($snapshot['encryption'] ?? null) === 'end_to_end' && ! $cipher instanceof ChunkCipher) {
+            throw new RestoreFailure('Cette version est chiffrée de bout en bout : la clé de ce poste est nécessaire pour la lire.');
         }
 
         $tables = $this->selectTables($snapshot, $onlyTables);
         $this->download((int) $snapshot['id'], $tables, $output);
+
+        if ($cipher instanceof ChunkCipher) {
+            $this->assertReadable($tables, $cipher);
+        }
 
         $builder = $this->connection->getSchemaBuilder();
         $restored = [];
@@ -60,7 +67,7 @@ class SnapshotRestorer
                     continue;
                 }
 
-                $rows = $this->restoreTable($table, $output);
+                $rows = $this->restoreTable($table, $output, $cipher);
                 $restored[] = $table['name'];
                 $total += $rows;
                 $output(sprintf('%s : %d ligne(s).', $table['name'], $rows));
@@ -132,10 +139,50 @@ class SnapshotRestorer
     }
 
     /**
+     * Déchiffre le premier bloc avant de vider la moindre table : une mauvaise clé laisse
+     * la base locale intacte.
+     *
+     * @param  list<array{name: string, columns: list<string>, chunks: list<array{hash: string}>}>  $tables
+     */
+    private function assertReadable(array $tables, ChunkCipher $cipher): void
+    {
+        foreach ($tables as $table) {
+            foreach ($table['chunks'] as $chunk) {
+                $this->open($chunk['hash'], $cipher);
+
+                return;
+            }
+        }
+    }
+
+    /**
+     * Octets compressés d'un bloc du cache, déchiffrés s'il le faut. Le cache garde les
+     * blocs tels que reçus : chiffrés en bout en bout.
+     */
+    private function open(string $hash, ?ChunkCipher $cipher): string
+    {
+        $bytes = $this->cache->get($hash);
+
+        if (! $cipher instanceof ChunkCipher) {
+            if (ChunkCipher::isEncrypted($bytes)) {
+                throw new RestoreFailure('Bloc chiffré de bout en bout dans une version qui ne l\'annonce pas : '.$hash);
+            }
+
+            return $bytes;
+        }
+
+        try {
+            return $cipher->decrypt($bytes);
+        } catch (EncryptionException $exception) {
+            throw new RestoreFailure($exception->getMessage().' ('.$hash.')', previous: $exception);
+        }
+    }
+
+    /**
      * @param  array{name: string, columns: list<string>, chunks: list<array{hash: string}>}  $table
      * @param  callable(string $message): void  $output
      */
-    private function restoreTable(array $table, callable $output): int
+    private function restoreTable(array $table, callable $output, ?ChunkCipher $cipher): int
     {
         $local = [];
 
@@ -167,7 +214,7 @@ class SnapshotRestorer
         $batch = [];
 
         foreach ($table['chunks'] as $chunk) {
-            foreach (ChunkCodec::decode($this->cache->get($chunk['hash'])) as $values) {
+            foreach (ChunkCodec::decode($this->open($chunk['hash'], $cipher)) as $values) {
                 $row = $fillers;
 
                 foreach ($kept as $name) {

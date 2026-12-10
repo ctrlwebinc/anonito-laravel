@@ -6,6 +6,9 @@ namespace Ctrlweb\Anonito\Commands;
 
 use Ctrlweb\Anonito\Client\AnonitoApiException;
 use Ctrlweb\Anonito\Client\AnonitoClient;
+use Ctrlweb\Anonito\Encryption\ChunkCipher;
+use Ctrlweb\Anonito\Encryption\EncryptionException;
+use Ctrlweb\Anonito\Encryption\WorkstationKey;
 use Ctrlweb\Anonito\Restore\RestoreFailure;
 use Ctrlweb\Anonito\Restore\SnapshotRestorer;
 use Ctrlweb\Anonito\Snapshot\ChunkStore;
@@ -33,7 +36,7 @@ class PullCommand extends Command
 
     protected $description = '(Test) Restaure la version anonymisée dans la base locale';
 
-    public function handle(AnonitoClient $client): int
+    public function handle(AnonitoClient $client, WorkstationKey $keys): int
     {
         if (filled(config('anonito.key'))) {
             $this->components->error('ANONITO_KEY est définie : ce serveur est une source. anonito:pull écraserait ses données réelles et refuse de tourner.');
@@ -63,13 +66,13 @@ class PullCommand extends Command
             }
 
             $snapshotId = $this->option('snapshot');
-            $snapshot = $client->snapshot(is_numeric($snapshotId) ? (int) $snapshotId : null);
+            $snapshot = $this->fetchSnapshot($client, is_numeric($snapshotId) ? (int) $snapshotId : null, $environment);
 
             if ($snapshot === null) {
-                $this->components->error('Aucune version disponible pour cette application.');
-
                 return self::FAILURE;
             }
+
+            $cipher = $this->chunkCipher($snapshot, $keys);
 
             $this->components->info(sprintf('Version %s (%s), base « %s ».', $snapshot['version'] ?? '?', $snapshot['committed_at'] ?? '?', $connection->getDatabaseName()));
 
@@ -81,7 +84,7 @@ class PullCommand extends Command
 
             /** @var list<string> $tables */
             $tables = array_values(array_filter((array) $this->option('tables'), 'is_string'));
-            $result = $this->restorer($client, $connection)->restore($snapshot, $tables, fn (string $message) => $this->line('  '.$message));
+            $result = $this->restorer($client, $connection)->restore($snapshot, $tables, fn (string $message) => $this->line('  '.$message), $cipher);
         } catch (AnonitoApiException|RestoreFailure $exception) {
             $this->components->error($exception->getMessage());
 
@@ -98,6 +101,61 @@ class PullCommand extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * La version demandée, ou null (message déjà affiché). Le `409` d'une version chiffrée
+     * de bout en bout sans clé pour ce poste devient une marche à suivre.
+     *
+     * @param  array<string, mixed>  $environment
+     * @return array<string, mixed>|null
+     */
+    private function fetchSnapshot(AnonitoClient $client, ?int $id, array $environment): ?array
+    {
+        try {
+            $snapshot = $client->snapshot($id);
+        } catch (AnonitoApiException $exception) {
+            if ($exception->status !== 409) {
+                throw $exception;
+            }
+
+            $this->components->error(($environment['has_public_key'] ?? false) === true
+                ? 'Cette version a été chiffrée avant que la clé de ce poste soit déclarée : demandez une synchronisation (php artisan anonito:key --sync), puis relancez anonito:pull.'
+                : 'Cette version est chiffrée de bout en bout et ce poste n\'a pas déclaré de clé : lancez php artisan anonito:key --sync, puis relancez anonito:pull.');
+
+            return null;
+        }
+
+        if ($snapshot === null) {
+            $this->components->error('Aucune version disponible pour cette application.');
+        }
+
+        return $snapshot;
+    }
+
+    /**
+     * La clé des blocs d'une version chiffrée de bout en bout, désenveloppée avec la clé
+     * secrète de ce poste ; null pour une version chiffrée au repos.
+     *
+     * @param  array<string, mixed>  $snapshot
+     */
+    private function chunkCipher(array $snapshot, WorkstationKey $keys): ?ChunkCipher
+    {
+        if (($snapshot['encryption'] ?? null) !== 'end_to_end') {
+            return null;
+        }
+
+        $wrappedKey = $snapshot['wrapped_key'] ?? null;
+
+        if (! is_string($wrappedKey) || $wrappedKey === '') {
+            throw new RestoreFailure('Cette version est chiffrée de bout en bout, mais anonito n\'a pas renvoyé de clé pour ce poste.');
+        }
+
+        try {
+            return $keys->unwrapChunkCipher($wrappedKey);
+        } catch (EncryptionException $exception) {
+            throw new RestoreFailure($exception->getMessage().' Si ce poste a perdu ou changé sa clé : php artisan anonito:key --sync.', previous: $exception);
+        }
     }
 
     private function connection(): Connection

@@ -74,6 +74,11 @@ return [
         // sinon l'extension Rust pqcrypto si elle est chargée, sinon le PHP pur), `sodium`,
         // `extension` ou `php`.
         'kem' => env('ANONITO_KEM', 'auto'),
+
+        // (Test) Clé secrète X-Wing de ce poste, générée par `anonito:pair` ou
+        // `anonito:key` : elle ouvre les versions chiffrées de bout en bout et ne quitte
+        // jamais ce poste. La perdre oblige seulement à en déclarer une nouvelle.
+        'secret_key' => env('ANONITO_SECRET_KEY'),
     ],
 
     'http' => [

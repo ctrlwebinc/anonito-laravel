@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+use Ctrlweb\Anonito\Encryption\ChunkCipher;
+use Ctrlweb\Anonito\Encryption\KeyPair;
+use Ctrlweb\Anonito\Encryption\KeyWrapper;
+use Ctrlweb\Anonito\Encryption\PhpXWing;
 use Ctrlweb\Anonito\Snapshot\ChunkCodec;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Request;
@@ -177,11 +181,93 @@ it('refuses to run on a source, in production, or with a source token', function
     expect(DB::table('users')->value('email'))->toBe('ancien@local.test');
 });
 
-it('refuses end-to-end encrypted versions until they are supported', function (): void {
-    serveSnapshot($this->tables, $this->chunks, ['encryption' => 'end_to_end', 'wrapped_key' => 'abc']);
+/**
+ * Version chiffrée de bout en bout pour ce poste : blocs chiffrés avec une clé des blocs,
+ * elle-même enveloppée pour la clé publique du poste.
+ *
+ * @return array{tables: list<array<string, mixed>>, chunks: array<string, string>, wrapped_key: string}
+ */
+function encryptedVersion(KeyPair $workstation, string $users, string $orders): array
+{
+    $contentKey = random_bytes(32);
+    $cipher = new ChunkCipher($contentKey);
+    $encryptedUsers = $cipher->encrypt($users);
+    $encryptedOrders = $cipher->encrypt($orders);
+
+    return [
+        'tables' => [
+            ['name' => 'users', 'primary_key' => ['id'], 'columns' => ['id', 'email', 'name', 'password'], 'rows' => 2,
+                'chunks' => [['hash' => hash('sha256', $encryptedUsers), 'size' => strlen($encryptedUsers), 'rows' => 2]]],
+            ['name' => 'orders', 'primary_key' => ['id'], 'columns' => ['id', 'user_id', 'total'], 'rows' => 3,
+                'chunks' => [['hash' => hash('sha256', $encryptedOrders), 'size' => strlen($encryptedOrders), 'rows' => 3]]],
+        ],
+        'chunks' => [hash('sha256', $encryptedUsers) => $encryptedUsers, hash('sha256', $encryptedOrders) => $encryptedOrders],
+        'wrapped_key' => (new KeyWrapper(new PhpXWing))->wrap($contentKey, $workstation->publicKey),
+    ];
+}
+
+it('decrypts an end-to-end version with the key of this workstation', function (): void {
+    $workstation = (new PhpXWing)->generateKeyPair();
+    config()->set('anonito.encryption.secret_key', 'base64:'.base64_encode($workstation->secretKey));
+    $version = encryptedVersion($workstation, $this->users, $this->orders);
+    serveSnapshot($version['tables'], $version['chunks'], ['encryption' => 'end_to_end', 'wrapped_key' => $version['wrapped_key']]);
+
+    $this->artisan('anonito:pull', ['--force' => true])->assertSuccessful();
+
+    $cached = (string) file_get_contents(config('anonito.storage_path').'/cache/'.substr(array_key_first($version['chunks']), 0, 2).'/'.array_key_first($version['chunks']));
+
+    expect(DB::table('users')->orderBy('id')->pluck('email')->all())->toBe(['alice.1a2b@example.com', 'marc.3c4d@example.com'])
+        ->and(DB::table('orders')->count())->toBe(3)
+        ->and(ChunkCipher::isEncrypted($cached))->toBeTrue();
+});
+
+it('leaves the base untouched when the version was wrapped for another key', function (): void {
+    $kem = new PhpXWing;
+    config()->set('anonito.encryption.secret_key', 'base64:'.base64_encode($kem->generateKeyPair()->secretKey));
+    $version = encryptedVersion($kem->generateKeyPair(), $this->users, $this->orders);
+    serveSnapshot($version['tables'], $version['chunks'], ['encryption' => 'end_to_end', 'wrapped_key' => $version['wrapped_key']]);
 
     $this->artisan('anonito:pull', ['--force' => true])
-        ->expectsOutputToContain('bout en bout')
+        ->expectsOutputToContain('anonito:key --sync')
+        ->assertFailed();
+
+    expect(DB::table('users')->value('email'))->toBe('ancien@local.test');
+});
+
+it('asks for a key when this workstation has none', function (): void {
+    $version = encryptedVersion((new PhpXWing)->generateKeyPair(), $this->users, $this->orders);
+    serveSnapshot($version['tables'], $version['chunks'], ['encryption' => 'end_to_end', 'wrapped_key' => $version['wrapped_key']]);
+
+    $this->artisan('anonito:pull', ['--force' => true])
+        ->expectsOutputToContain('anonito:key')
+        ->assertFailed();
+
+    expect(DB::table('users')->value('email'))->toBe('ancien@local.test');
+});
+
+it('explains what to do when anonito has no key for this workstation', function (bool $hasPublicKey, string $message): void {
+    Http::fake([
+        'anonito.test/api/v1/environment' => Http::response(['data' => ['name' => 'Poste', 'role' => 'workstation', 'has_public_key' => $hasPublicKey]]),
+        'anonito.test/api/v1/snapshots/latest' => Http::response(['message' => 'Cette version est chiffrée de bout en bout sans clé pour ce poste.'], 409),
+    ]);
+
+    $this->artisan('anonito:pull', ['--force' => true])
+        ->expectsOutputToContain($message)
+        ->assertFailed();
+})->with([
+    'key declared after the version' => [true, 'chiffrée avant que la clé de ce poste soit déclarée'],
+    'no key declared' => [false, 'ce poste n\'a pas déclaré de clé'],
+]);
+
+it('refuses an encrypted chunk in a version encrypted at rest', function (): void {
+    $cipher = new ChunkCipher(random_bytes(32));
+    $encrypted = $cipher->encrypt($this->users);
+    $tables = [['name' => 'users', 'primary_key' => ['id'], 'columns' => ['id', 'email', 'name', 'password'], 'rows' => 2,
+        'chunks' => [['hash' => hash('sha256', $encrypted), 'size' => strlen($encrypted), 'rows' => 2]]]];
+    serveSnapshot($tables, [hash('sha256', $encrypted) => $encrypted]);
+
+    $this->artisan('anonito:pull', ['--force' => true])
+        ->expectsOutputToContain('ne l\'annonce pas')
         ->assertFailed();
 });
 

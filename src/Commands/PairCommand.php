@@ -6,6 +6,9 @@ namespace Ctrlweb\Anonito\Commands;
 
 use Ctrlweb\Anonito\Client\AnonitoApiException;
 use Ctrlweb\Anonito\Client\AnonitoClient;
+use Ctrlweb\Anonito\Encryption\EncryptionException;
+use Ctrlweb\Anonito\Encryption\KeyPair;
+use Ctrlweb\Anonito\Encryption\WorkstationKey;
 use Ctrlweb\Anonito\Support\EnvironmentFile;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
@@ -15,7 +18,8 @@ use Illuminate\Support\Sleep;
  * Apparie ce serveur ou ce poste à une application anonito : affiche un code à usage
  * unique, attend qu'un propriétaire l'approuve, puis enregistre le jeton dans le `.env`.
  * Sur une source, génère aussi la clé de pseudonymisation (ANONITO_KEY), qui ne quitte
- * jamais ce serveur.
+ * jamais ce serveur. Sur un environnement de test, garde la clé secrète X-Wing
+ * (ANONITO_SECRET_KEY) dont la clé publique a été déclarée avec la demande.
  */
 class PairCommand extends Command
 {
@@ -25,7 +29,7 @@ class PairCommand extends Command
 
     protected $description = 'Apparie ce serveur ou ce poste à une application anonito';
 
-    public function handle(AnonitoClient $client, EnvironmentFile $env): int
+    public function handle(AnonitoClient $client, EnvironmentFile $env, WorkstationKey $keys): int
     {
         if ($client->isConfigured() && ! $this->option('force')) {
             $this->components->warn('Ce poste est déjà apparié (ANONITO_TOKEN). Relancez avec --force pour le remplacer.');
@@ -37,8 +41,10 @@ class PairCommand extends Command
             ? (string) $this->option('name')
             : trim(config()->string('app.name', 'Laravel').' — '.(gethostname() ?: 'poste'));
 
+        $keyPair = $this->keyPair($keys);
+
         try {
-            $ticket = $client->startPairing($name, $this->applicationUrl());
+            $ticket = $client->startPairing($name, $this->applicationUrl(), $keys->publicKey($keyPair));
         } catch (AnonitoApiException $exception) {
             $this->components->error($exception->getMessage());
 
@@ -76,9 +82,46 @@ class PairCommand extends Command
 
         if ($role === 'source') {
             $this->ensurePseudonymizationKey($env);
+        } else {
+            $this->saveEncryptionKey($keys, $keyPair);
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * La paire déjà enregistrée sur ce poste (réappariement), ou une nouvelle.
+     */
+    private function keyPair(WorkstationKey $keys): KeyPair
+    {
+        try {
+            return $keys->current() ?? $keys->generate();
+        } catch (EncryptionException) {
+            $this->components->warn(WorkstationKey::ENV.' est illisible : une nouvelle clé de chiffrement sera générée.');
+
+            return $keys->generate();
+        }
+    }
+
+    /**
+     * Un environnement de test garde sa clé secrète X-Wing : elle ouvre les versions
+     * chiffrées de bout en bout. Une source n'en a pas besoin, elle ne la garde pas.
+     */
+    private function saveEncryptionKey(WorkstationKey $keys, KeyPair $keyPair): void
+    {
+        try {
+            $current = $keys->current();
+        } catch (EncryptionException) {
+            $current = null;
+        }
+
+        if ($current?->secretKey === $keyPair->secretKey) {
+            return;
+        }
+
+        $keys->save($keyPair);
+
+        $this->components->info('Clé de chiffrement de ce poste enregistrée ('.WorkstationKey::ENV.' dans .env) et déclarée à anonito. Elle ne quitte jamais ce poste.');
     }
 
     /**

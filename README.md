@@ -12,7 +12,9 @@ copie sur les postes de développement et les environnements de test.
 
 ## Prérequis
 
-- PHP 8.3 ou plus, extensions `sodium`, `zlib` et `json`
+- PHP 8.3 ou plus, extensions `sodium`, `openssl`, `zlib` et `json` (PHP 8.6 avec
+  libsodium 1.0.22 ou plus, ou l'extension `pqcrypto`, accélèrent le chiffrement de bout en
+  bout, sans être requis)
 - Laravel 13
 - MySQL ou MariaDB
 
@@ -45,9 +47,9 @@ serveur, et anonito ne peut pas la retrouver.
 | `anonito:pair` | Apparie ce serveur ou ce poste à une application anonito |
 | `anonito:status` | Vérifie la connexion et décrit l'environnement apparié |
 | `anonito:schema` | (Source) Déclare la structure de la base : noms et types, jamais de données. `--dry-run` pour l'afficher sans l'envoyer |
-
 | `anonito:sync` | (Source) Exécute la synchronisation en attente : anonymisation sur place, envoi des seuls blocs nouveaux. `--request` en demande une d'abord |
 | `anonito:pull` | (Test, poste) Restaure la dernière version anonymisée dans la base locale. `--snapshot=`, `--tables=`, `--login=`, `--purge` |
+| `anonito:key` | (Test, poste) Déclare la clé de chiffrement de bout en bout de ce poste, en la générant si besoin. `--rotate` pour en changer, `--sync` pour demander ensuite une synchronisation |
 
 Les tables listées dans `anonito.schema.ignore` (motifs `*` permis) ne sont jamais
 déclarées ni extraites. Les colonnes générées sont ignorées : la base les recalcule.
@@ -78,6 +80,28 @@ téléchargés, et l'empreinte SHA-256 de chacun est vérifiée. `--login` réé
 et le mot de passe d'un compte (`--user-id`, sinon le premier) **dans la base locale
 seulement** : rien de cela ne remonte vers anonito.
 
+### Chiffrement de bout en bout
+
+Quand l'application est réglée « de bout en bout » dans anonito, anonito ne peut pas lire
+les versions :
+
+- chaque environnement de test (poste ou serveur) a une paire de clés **X-Wing** (hybride
+  post-quantique ML-KEM-768 + X25519). `anonito:pair` la génère, déclare la clé publique
+  et garde la clé secrète dans `.env` (`ANONITO_SECRET_KEY`), qui ne quitte jamais le poste.
+  Un poste apparié avant le bout en bout lance `php artisan anonito:key --sync` ;
+- la source chiffre chaque bloc en AES-256-GCM avec une clé dérivée d'`ANONITO_KEY`, puis
+  enveloppe cette clé pour chaque environnement de test qui a déclaré la sienne. Le
+  chiffrement est déterministe : un bloc inchangé n'est pas renvoyé. Quand un
+  environnement perd l'accès, la clé change et la synchronisation suivante renvoie tout ;
+- `anonito:pull` désenveloppe la clé avec `ANONITO_SECRET_KEY` et déchiffre les blocs. Le
+  cache local les garde chiffrés. Une version envoyée avant la déclaration de la clé du
+  poste reste illisible pour lui : la commande indique quoi faire.
+
+X-Wing passe par sodium quand PHP le fournit (PHP 8.6 compilé avec libsodium 1.0.22 ou
+plus), sinon par l'extension Rust [`pqcrypto`](https://github.com/paragonie/ext-pqcrypto)
+si elle est chargée, sinon par du PHP pur (`paragonie/pqcrypto_compat`). Les trois sont
+vérifiées sur les vecteurs de test officiels et interopèrent ; `ANONITO_KEM` force un choix.
+
 ## Configuration
 
 | Variable | Défaut | Rôle |
@@ -85,6 +109,8 @@ seulement** : rien de cela ne remonte vers anonito.
 | `ANONITO_URL` | `https://anoni.to` | Adresse du service |
 | `ANONITO_TOKEN` | | Jeton de l'environnement (écrit par `anonito:pair`) |
 | `ANONITO_KEY` | | Clé de pseudonymisation (source seulement) |
+| `ANONITO_SECRET_KEY` | | Clé secrète X-Wing de ce poste (test seulement, écrite par `anonito:pair` ou `anonito:key`) |
+| `ANONITO_KEM` | `auto` | Implémentation X-Wing : `auto`, `sodium`, `extension` ou `php` |
 | `ANONITO_CONNECTION` | connexion par défaut | Base à anonymiser ou à restaurer |
 | `ANONITO_STORAGE_PATH` | `storage/anonito` | Cache des blocs et état local |
 | `ANONITO_SCHEDULE` | `true` | Planifier `anonito:sync` sur une source |

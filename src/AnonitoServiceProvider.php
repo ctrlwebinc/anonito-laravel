@@ -6,6 +6,7 @@ namespace Ctrlweb\Anonito;
 
 use Ctrlweb\Anonito\Anonymization\Pseudonymizer;
 use Ctrlweb\Anonito\Client\AnonitoClient;
+use Ctrlweb\Anonito\Commands\KeyCommand;
 use Ctrlweb\Anonito\Commands\PairCommand;
 use Ctrlweb\Anonito\Commands\PullCommand;
 use Ctrlweb\Anonito\Commands\SchemaCommand;
@@ -14,6 +15,7 @@ use Ctrlweb\Anonito\Commands\SyncCommand;
 use Ctrlweb\Anonito\Encryption\Kem;
 use Ctrlweb\Anonito\Encryption\KemSelector;
 use Ctrlweb\Anonito\Encryption\KeyWrapper;
+use Ctrlweb\Anonito\Encryption\WorkstationKey;
 use Ctrlweb\Anonito\Schema\SchemaReader;
 use Ctrlweb\Anonito\Support\EnvironmentFile;
 use Ctrlweb\Anonito\Sync\SyncRunner;
@@ -49,6 +51,11 @@ class AnonitoServiceProvider extends ServiceProvider
 
         $this->app->bind(Kem::class, fn (): Kem => KemSelector::select(config()->string('anonito.encryption.kem', KemSelector::AUTO)));
 
+        $this->app->bind(WorkstationKey::class, fn (): WorkstationKey => new WorkstationKey(
+            $this->app->make(Kem::class),
+            $this->app->make(EnvironmentFile::class),
+        ));
+
         $this->app->bind(Pseudonymizer::class, fn (): Pseudonymizer => new Pseudonymizer(config()->string('anonito.key')));
 
         $this->app->bind(SyncRunner::class, fn (): SyncRunner => new SyncRunner(
@@ -73,6 +80,7 @@ class AnonitoServiceProvider extends ServiceProvider
         ], 'anonito-config');
 
         $this->commands([
+            KeyCommand::class,
             PairCommand::class,
             PullCommand::class,
             SchemaCommand::class,
