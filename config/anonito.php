@@ -39,6 +39,23 @@ return [
         'ignore' => [],
     ],
 
+    'schedule' => [
+        // Sur une source, `anonito:sync` est planifié toutes les cinq minutes (il faut que le
+        // planificateur de Laravel tourne : `php artisan schedule:run` chaque minute).
+        'enabled' => (bool) env('ANONITO_SCHEDULE', true),
+    ],
+
+    /*
+    | Découpage des tables en blocs (octets avant compression). La moyenne visée est
+    | d'environ 4 Mo ; anonito refuse un bloc de plus de 20 Mio une fois compressé.
+    */
+    'chunking' => [
+        'min_bytes' => 3 * 1024 * 1024,
+        'max_bytes' => 16 * 1024 * 1024,
+        'boundary_mask' => 63,
+        'batch_size' => 1000,
+    ],
+
     'http' => [
         'timeout' => (int) env('ANONITO_HTTP_TIMEOUT', 60),
         'retries' => 3,

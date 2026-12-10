@@ -4,14 +4,19 @@ declare(strict_types=1);
 
 namespace Ctrlweb\Anonito;
 
+use Ctrlweb\Anonito\Anonymization\Pseudonymizer;
 use Ctrlweb\Anonito\Client\AnonitoClient;
 use Ctrlweb\Anonito\Commands\PairCommand;
 use Ctrlweb\Anonito\Commands\SchemaCommand;
 use Ctrlweb\Anonito\Commands\StatusCommand;
+use Ctrlweb\Anonito\Commands\SyncCommand;
 use Ctrlweb\Anonito\Schema\SchemaReader;
 use Ctrlweb\Anonito\Support\EnvironmentFile;
+use Ctrlweb\Anonito\Sync\SyncRunner;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\ServiceProvider;
+use Psr\Log\LoggerInterface;
 
 class AnonitoServiceProvider extends ServiceProvider
 {
@@ -37,6 +42,17 @@ class AnonitoServiceProvider extends ServiceProvider
             connectionName: is_string(config('anonito.connection')) ? config('anonito.connection') : null,
             ignoredTables: array_values(array_filter((array) config('anonito.schema.ignore', []), 'is_string')),
         ));
+
+        $this->app->bind(Pseudonymizer::class, fn (): Pseudonymizer => new Pseudonymizer(config()->string('anonito.key')));
+
+        $this->app->bind(SyncRunner::class, fn (): SyncRunner => new SyncRunner(
+            client: $this->app->make(AnonitoClient::class),
+            schema: $this->app->make(SchemaReader::class),
+            pseudonymizer: $this->app->make(Pseudonymizer::class),
+            workDirectory: config()->string('anonito.storage_path'),
+            logger: $this->app->make(LoggerInterface::class),
+            chunking: (array) config('anonito.chunking', []),
+        ));
     }
 
     public function boot(): void
@@ -53,6 +69,18 @@ class AnonitoServiceProvider extends ServiceProvider
             PairCommand::class,
             SchemaCommand::class,
             StatusCommand::class,
+            SyncCommand::class,
         ]);
+
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
+            if (! config('anonito.schedule.enabled', true) || ! filled(config('anonito.key')) || ! filled(config('anonito.token'))) {
+                return;
+            }
+
+            $schedule->command('anonito:sync')
+                ->everyFiveMinutes()
+                ->withoutOverlapping(360)
+                ->runInBackground();
+        });
     }
 }

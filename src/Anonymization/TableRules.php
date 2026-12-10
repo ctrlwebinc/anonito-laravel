@@ -41,6 +41,27 @@ final readonly class TableRules
     }
 
     /**
+     * Les règles servies n'indiquent pas si une colonne accepte NULL : on le complète avec le
+     * schéma local (stratégie `null` sur une colonne NOT NULL).
+     *
+     * @param  array<string, bool>  $nullable  par nom de colonne
+     */
+    public function withNullability(array $nullable): self
+    {
+        return new self(
+            $this->name,
+            array_map(fn (ColumnRule $column): ColumnRule => new ColumnRule(
+                $column->name,
+                $column->type,
+                $column->strategy,
+                $column->options,
+                $nullable[$column->name] ?? $column->nullable,
+            ), $this->columns),
+            $this->primaryKey,
+        );
+    }
+
+    /**
      * @return list<ColumnRule>
      */
     public function extractedColumns(): array
