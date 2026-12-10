@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+use Ctrlweb\Anonito\Encryption\ChunkCipher;
+use Ctrlweb\Anonito\Encryption\EncryptionException;
+use Ctrlweb\Anonito\Encryption\KeyPair;
+use Ctrlweb\Anonito\Encryption\KeyWrapper;
+use Ctrlweb\Anonito\Encryption\PhpXWing;
+use Ctrlweb\Anonito\Encryption\PublicKeyFormat;
 use Ctrlweb\Anonito\Snapshot\ChunkCodec;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\Schema\Blueprint;
@@ -32,6 +38,12 @@ final class FakeAnonito
 
     public ?int $pendingSync = 7;
 
+    /** @var list<array{environment_id: int, name: string, public_key: string}> */
+    public array $recipients = [];
+
+    /** Clé des blocs, pour relire des blocs chiffrés de bout en bout. */
+    public ?ChunkCipher $cipher = null;
+
     /**
      * @param  list<array<string, mixed>>  $rules
      */
@@ -50,6 +62,7 @@ final class FakeAnonito
                     'name' => 'Production', 'role' => 'source',
                     'application' => ['name' => 'Boutique', 'snapshot_encryption' => $this->encryption],
                 ]]),
+                $path === '/api/v1/recipients' => Http::response(['data' => $this->recipients]),
                 $path === '/api/v1/schema' => Http::response(['data' => ['tables' => 3, 'columns' => 9, 'changed' => false]]),
                 $path === '/api/v1/rules' => Http::response(['data' => ['version' => 3, 'tables' => $this->rules]]),
                 str_ends_with($path, '/progress') => Http::response(['data' => []]),
@@ -80,7 +93,9 @@ final class FakeAnonito
         $rows = [];
 
         foreach ($this->hashes($table) as $hash) {
-            foreach (ChunkCodec::decode($this->chunks[$hash]) as $row) {
+            $bytes = $this->cipher === null ? $this->chunks[$hash] : $this->cipher->decrypt($this->chunks[$hash]);
+
+            foreach (ChunkCodec::decode($bytes) as $row) {
                 $rows[] = $row;
             }
         }
@@ -253,15 +268,100 @@ it('fails the sync with a message that carries no data', function (): void {
         ->and($anonito->failure)->not->toContain('Note confidentielle');
 });
 
-it('refuses end-to-end encryption until it is supported', function (): void {
+/**
+ * @return array{environment_id: int, name: string, public_key: string}
+ */
+function recipient(int $id, KeyPair $keyPair): array
+{
+    return ['environment_id' => $id, 'name' => 'Poste '.$id, 'public_key' => PublicKeyFormat::encode($keyPair->publicKey)];
+}
+
+it('encrypts the chunks end to end and wraps the key for each test environment', function (): void {
+    $kem = new PhpXWing;
+    $laptop = $kem->generateKeyPair();
+    $staging = $kem->generateKeyPair();
+    $anonito = new FakeAnonito(shopRules());
+    $anonito->encryption = 'end_to_end';
+    $anonito->recipients = [recipient(12, $laptop), recipient(14, $staging)];
+    $anonito->install();
+
+    $this->artisan('anonito:sync')->assertSuccessful();
+
+    $wrappedKeys = collect($anonito->manifest['wrapped_keys'])->keyBy('environment_id');
+    $wrapper = new KeyWrapper($kem);
+    $contentKey = $wrapper->unwrap($wrappedKeys[12]['key'], $laptop->secretKey);
+    $anonito->cipher = new ChunkCipher($contentKey);
+    $raw = implode('', $anonito->chunks);
+
+    expect($anonito->committed)->toBeTrue()
+        ->and($wrappedKeys->keys()->all())->toBe([12, 14])
+        ->and($wrapper->unwrap($wrappedKeys[14]['key'], $staging->secretKey))->toBe($contentKey)
+        ->and(collect($anonito->chunks)->every(fn (string $bytes): bool => ChunkCipher::isEncrypted($bytes)))->toBeTrue()
+        ->and(@gzuncompress($raw))->toBeFalse()
+        ->and($raw)->not->toContain('example.com')
+        ->and($anonito->rows('users'))->toHaveCount(60)
+        ->and($anonito->rows('users')[0][1])->toEndWith('@example.com');
+});
+
+it('keeps the chunk hashes from one end-to-end version to the next', function (): void {
+    $kem = new PhpXWing;
+    $anonito = new FakeAnonito(shopRules());
+    $anonito->encryption = 'end_to_end';
+    $anonito->recipients = [recipient(12, $kem->generateKeyPair())];
+    $anonito->install();
+
+    $this->artisan('anonito:sync')->assertSuccessful();
+    $before = $anonito->hashes('users');
+
+    $anonito->recipients[] = recipient(14, $kem->generateKeyPair());
+    $this->artisan('anonito:sync')->assertSuccessful();
+
+    expect($anonito->hashes('users'))->toBe($before)
+        ->and($anonito->manifest['wrapped_keys'])->toHaveCount(2);
+});
+
+it('changes the chunk key when a test environment loses access', function (): void {
+    $kem = new PhpXWing;
+    $laptop = $kem->generateKeyPair();
+    $anonito = new FakeAnonito(shopRules());
+    $anonito->encryption = 'end_to_end';
+    $anonito->recipients = [recipient(12, $laptop), recipient(14, $kem->generateKeyPair())];
+    $anonito->install();
+
+    $this->artisan('anonito:sync')->assertSuccessful();
+    $before = $anonito->hashes('users');
+    $revokedKey = (new KeyWrapper($kem))->unwrap(collect($anonito->manifest['wrapped_keys'])->firstWhere('environment_id', 12)['key'], $laptop->secretKey);
+
+    $anonito->recipients = [$anonito->recipients[1]];
+    $this->artisan('anonito:sync')
+        ->expectsOutputToContain('Nouvelle clé de chiffrement')
+        ->assertSuccessful();
+
+    $hash = $anonito->hashes('users')[0];
+
+    expect(array_intersect($anonito->hashes('users'), $before))->toBe([])
+        ->and(fn () => (new ChunkCipher($revokedKey))->decrypt($anonito->chunks[$hash]))->toThrow(EncryptionException::class);
+});
+
+it('fails an end-to-end sync when no test environment has declared its key', function (): void {
     $anonito = new FakeAnonito(shopRules());
     $anonito->encryption = 'end_to_end';
     $anonito->install();
 
     $this->artisan('anonito:sync')->assertFailed();
 
-    expect($anonito->failure)->toContain('bout en bout')
+    expect($anonito->failure)->toContain('clé publique')
         ->and($anonito->manifest)->toBeNull();
+});
+
+it('sends no wrapped keys for an application encrypted at rest', function (): void {
+    $anonito = new FakeAnonito(shopRules());
+    $anonito->install();
+
+    $this->artisan('anonito:sync')->assertSuccessful();
+
+    expect($anonito->manifest)->not->toHaveKey('wrapped_keys')
+        ->and(collect($anonito->chunks)->contains(fn (string $bytes): bool => ChunkCipher::isEncrypted($bytes)))->toBeFalse();
 });
 
 it('does nothing when no sync is pending', function (): void {

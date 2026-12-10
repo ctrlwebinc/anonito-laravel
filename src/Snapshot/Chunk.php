@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Ctrlweb\Anonito\Snapshot;
 
 /**
- * Bloc prêt à l'envoi : adressé par l'empreinte SHA-256 de ses octets (compressés).
+ * Bloc prêt à l'envoi : adressé par l'empreinte SHA-256 de ses octets (compressés, puis
+ * chiffrés en bout en bout).
  */
 final readonly class Chunk
 {

@@ -8,6 +8,7 @@ use Ctrlweb\Anonito\Anonymization\Anonymizer;
 use Ctrlweb\Anonito\Anonymization\ColumnRule;
 use Ctrlweb\Anonito\Anonymization\Pseudonymizer;
 use Ctrlweb\Anonito\Anonymization\TableRules;
+use Ctrlweb\Anonito\Encryption\ChunkCipher;
 use Illuminate\Database\Connection;
 
 /**
@@ -28,6 +29,7 @@ final class TableExtractor
         private readonly int $maxBytes = 16 * 1024 * 1024,
         private readonly int $boundaryMask = 63,
         private readonly int $batchSize = 1000,
+        private readonly ?ChunkCipher $cipher = null,
     ) {}
 
     /**
@@ -69,11 +71,16 @@ final class TableExtractor
     }
 
     /**
-     * Compresse le tampon et range le bloc dans le magasin local.
+     * Compresse le tampon, le chiffre en bout en bout s'il le faut, et range le bloc dans le
+     * magasin local.
      */
     private function seal(string $buffer, int $rows): Chunk
     {
         $bytes = ChunkCodec::compress($buffer);
+
+        if ($this->cipher !== null) {
+            $bytes = $this->cipher->encrypt($bytes);
+        }
 
         return new Chunk($this->store->put($bytes), strlen($bytes), $rows);
     }

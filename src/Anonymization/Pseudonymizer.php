@@ -45,6 +45,16 @@ final class Pseudonymizer
     }
 
     /**
+     * Clé de 256 bits dérivée (HKDF-SHA256) pour un autre usage, séparée de la
+     * pseudonymisation par son étiquette : la clé des blocs chiffrés de bout en bout, par
+     * exemple. Elle change avec ANONITO_KEY.
+     */
+    public function deriveKey(string $purpose): string
+    {
+        return hash_hkdf('sha256', $this->key, 32, 'anonito:'.$purpose);
+    }
+
+    /**
      * @return array{}
      */
     public function __debugInfo(): array

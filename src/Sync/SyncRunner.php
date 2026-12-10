@@ -10,6 +10,10 @@ use Ctrlweb\Anonito\Anonymization\Pseudonymizer;
 use Ctrlweb\Anonito\Anonymization\RuleSet;
 use Ctrlweb\Anonito\Anonymization\TableRules;
 use Ctrlweb\Anonito\Client\AnonitoClient;
+use Ctrlweb\Anonito\Encryption\ChunkCipher;
+use Ctrlweb\Anonito\Encryption\ContentKeyEpoch;
+use Ctrlweb\Anonito\Encryption\KeyWrapper;
+use Ctrlweb\Anonito\Encryption\PublicKeyFormat;
 use Ctrlweb\Anonito\Schema\SchemaReader;
 use Ctrlweb\Anonito\Schema\TableSchema;
 use Ctrlweb\Anonito\Snapshot\Chunk;
@@ -37,6 +41,7 @@ class SyncRunner
         private readonly Pseudonymizer $pseudonymizer,
         private readonly string $workDirectory,
         private readonly LoggerInterface $logger,
+        private readonly KeyWrapper $keyWrapper,
         private readonly array $chunking = [],
     ) {}
 
@@ -70,22 +75,23 @@ class SyncRunner
             $environment = $this->client->environment();
             $application = is_array($environment['application'] ?? null) ? $environment['application'] : [];
 
-            if (($application['snapshot_encryption'] ?? null) === 'end_to_end') {
-                throw new SyncFailure('Le chiffrement de bout en bout n\'est pas encore pris en charge par cette version du package.');
-            }
+            $encryption = ($application['snapshot_encryption'] ?? null) === 'end_to_end'
+                ? $this->endToEnd($output)
+                : null;
 
             $tables = $this->schema->tables();
             $this->client->declareSchema(array_map(fn (TableSchema $table): array => $table->toArray(), $tables));
             $this->client->reportProgress($syncId, 2, 'Schéma déclaré');
 
             $rules = RuleSet::fromArray($this->client->rules());
-            $manifestTables = $this->extract($syncId, $rules, $tables, $store, $output);
+            $manifestTables = $this->extract($syncId, $rules, $tables, $store, $output, $encryption['cipher'] ?? null);
 
             $manifest = [
                 'format' => ChunkCodec::FORMAT,
                 'rules_version' => $rules->version,
                 'key_id' => $this->pseudonymizer->keyId(),
                 'tables' => $manifestTables,
+                ...($encryption === null ? [] : ['wrapped_keys' => $encryption['wrapped_keys']]),
             ];
 
             $response = $this->client->sendManifest($syncId, $manifest);
@@ -114,11 +120,43 @@ class SyncRunner
     }
 
     /**
+     * Chiffrement de bout en bout : la clé des blocs de l'époque en cours, enveloppée pour
+     * chaque environnement de test qui a déclaré sa clé publique.
+     *
+     * @param  callable(string $message): void  $output
+     * @return array{cipher: ChunkCipher, wrapped_keys: list<array{environment_id: int, key: string}>}
+     */
+    private function endToEnd(callable $output): array
+    {
+        $recipients = $this->client->recipients();
+
+        if ($recipients === []) {
+            throw new SyncFailure("Chiffrement de bout en bout : aucun environnement de test n'a encore déclaré sa clé publique (php artisan anonito:pair ou anonito:pull sur le poste).");
+        }
+
+        $epoch = new ContentKeyEpoch($this->workDirectory.'/encryption.json', $this->pseudonymizer);
+        $contentKey = $epoch->keyFor(array_map(fn (array $recipient): int => (int) $recipient['environment_id'], $recipients));
+
+        if ($contentKey['rotated']) {
+            $output('Nouvelle clé de chiffrement des blocs : cette version est envoyée en entier.');
+        }
+
+        $wrappedKeys = array_map(fn (array $recipient): array => [
+            'environment_id' => (int) $recipient['environment_id'],
+            'key' => $this->keyWrapper->wrap($contentKey['key'], PublicKeyFormat::decode($recipient['public_key'])),
+        ], $recipients);
+
+        $output(sprintf('Chiffrement de bout en bout pour %d environnement(s) de test.', count($wrappedKeys)));
+
+        return ['cipher' => new ChunkCipher($contentKey['key']), 'wrapped_keys' => $wrappedKeys];
+    }
+
+    /**
      * @param  list<TableSchema>  $localTables
      * @param  callable(string $message): void  $output
      * @return list<array<string, mixed>>
      */
-    private function extract(int $syncId, RuleSet $rules, array $localTables, ChunkStore $store, callable $output): array
+    private function extract(int $syncId, RuleSet $rules, array $localTables, ChunkStore $store, callable $output, ?ChunkCipher $cipher = null): array
     {
         $local = [];
 
@@ -135,6 +173,7 @@ class SyncRunner
             maxBytes: $this->chunking['max_bytes'] ?? 16 * 1024 * 1024,
             boundaryMask: $this->chunking['boundary_mask'] ?? 63,
             batchSize: $this->chunking['batch_size'] ?? 1000,
+            cipher: $cipher,
         );
 
         $tables = $this->extractableTables($rules, $local);

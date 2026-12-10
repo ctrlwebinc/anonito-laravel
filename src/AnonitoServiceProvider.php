@@ -13,6 +13,7 @@ use Ctrlweb\Anonito\Commands\StatusCommand;
 use Ctrlweb\Anonito\Commands\SyncCommand;
 use Ctrlweb\Anonito\Encryption\Kem;
 use Ctrlweb\Anonito\Encryption\KemSelector;
+use Ctrlweb\Anonito\Encryption\KeyWrapper;
 use Ctrlweb\Anonito\Schema\SchemaReader;
 use Ctrlweb\Anonito\Support\EnvironmentFile;
 use Ctrlweb\Anonito\Sync\SyncRunner;
@@ -56,6 +57,7 @@ class AnonitoServiceProvider extends ServiceProvider
             pseudonymizer: $this->app->make(Pseudonymizer::class),
             workDirectory: config()->string('anonito.storage_path'),
             logger: $this->app->make(LoggerInterface::class),
+            keyWrapper: new KeyWrapper($this->app->make(Kem::class)),
             chunking: (array) config('anonito.chunking', []),
         ));
     }
