@@ -11,6 +11,8 @@ use Ctrlweb\Anonito\Commands\PullCommand;
 use Ctrlweb\Anonito\Commands\SchemaCommand;
 use Ctrlweb\Anonito\Commands\StatusCommand;
 use Ctrlweb\Anonito\Commands\SyncCommand;
+use Ctrlweb\Anonito\Encryption\Kem;
+use Ctrlweb\Anonito\Encryption\KemSelector;
 use Ctrlweb\Anonito\Schema\SchemaReader;
 use Ctrlweb\Anonito\Support\EnvironmentFile;
 use Ctrlweb\Anonito\Sync\SyncRunner;
@@ -43,6 +45,8 @@ class AnonitoServiceProvider extends ServiceProvider
             connectionName: is_string(config('anonito.connection')) ? config('anonito.connection') : null,
             ignoredTables: array_values(array_filter((array) config('anonito.schema.ignore', []), 'is_string')),
         ));
+
+        $this->app->bind(Kem::class, fn (): Kem => KemSelector::select(config()->string('anonito.encryption.kem', KemSelector::AUTO)));
 
         $this->app->bind(Pseudonymizer::class, fn (): Pseudonymizer => new Pseudonymizer(config()->string('anonito.key')));
 

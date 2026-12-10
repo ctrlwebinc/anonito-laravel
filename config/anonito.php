@@ -69,6 +69,12 @@ return [
         'password_column' => 'password',
     ],
 
+    'encryption' => [
+        // Implémentation X-Wing : `auto` (l'extension Rust pqcrypto si elle est chargée,
+        // sinon le PHP pur), `extension` ou `php`.
+        'kem' => env('ANONITO_KEM', 'auto'),
+    ],
+
     'http' => [
         'timeout' => (int) env('ANONITO_HTTP_TIMEOUT', 60),
         'retries' => 3,
