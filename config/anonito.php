@@ -33,6 +33,12 @@ return [
     */
     'storage_path' => env('ANONITO_STORAGE_PATH', storage_path('anonito')),
 
+    'schema' => [
+        // Tables jamais déclarées ni extraites (motifs `*` permis). Les autres tables sont
+        // déclarées, mais leurs colonnes restent exclues tant qu'elles ne sont pas classées.
+        'ignore' => [],
+    ],
+
     'http' => [
         'timeout' => (int) env('ANONITO_HTTP_TIMEOUT', 60),
         'retries' => 3,

@@ -37,6 +37,10 @@ serveur, et anonito ne peut pas la retrouver.
 |---|---|
 | `anonito:pair` | Apparie ce serveur ou ce poste à une application anonito |
 | `anonito:status` | Vérifie la connexion et décrit l'environnement apparié |
+| `anonito:schema` | (Source) Déclare la structure de la base : noms et types, jamais de données. `--dry-run` pour l'afficher sans l'envoyer |
+
+Les tables listées dans `anonito.schema.ignore` (motifs `*` permis) ne sont jamais
+déclarées ni extraites. Les colonnes générées sont ignorées : la base les recalcule.
 
 ## Configuration
 

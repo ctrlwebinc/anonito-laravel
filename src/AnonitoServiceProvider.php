@@ -6,7 +6,9 @@ namespace Ctrlweb\Anonito;
 
 use Ctrlweb\Anonito\Client\AnonitoClient;
 use Ctrlweb\Anonito\Commands\PairCommand;
+use Ctrlweb\Anonito\Commands\SchemaCommand;
 use Ctrlweb\Anonito\Commands\StatusCommand;
+use Ctrlweb\Anonito\Schema\SchemaReader;
 use Ctrlweb\Anonito\Support\EnvironmentFile;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\ServiceProvider;
@@ -29,6 +31,12 @@ class AnonitoServiceProvider extends ServiceProvider
         $this->app->bind(EnvironmentFile::class, fn (): EnvironmentFile => new EnvironmentFile(
             $this->app->environmentFilePath(),
         ));
+
+        $this->app->bind(SchemaReader::class, fn (): SchemaReader => new SchemaReader(
+            connections: $this->app->make('db'),
+            connectionName: is_string(config('anonito.connection')) ? config('anonito.connection') : null,
+            ignoredTables: array_values(array_filter((array) config('anonito.schema.ignore', []), 'is_string')),
+        ));
     }
 
     public function boot(): void
@@ -43,6 +51,7 @@ class AnonitoServiceProvider extends ServiceProvider
 
         $this->commands([
             PairCommand::class,
+            SchemaCommand::class,
             StatusCommand::class,
         ]);
     }
