@@ -4,9 +4,9 @@
 set -eu
 
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends unzip libzip-dev > /dev/null
+apt-get install -y -qq --no-install-recommends unzip libzip-dev libpq-dev > /dev/null
 
-docker-php-ext-install -j"$(nproc)" pdo_mysql zip > /dev/null
+docker-php-ext-install -j"$(nproc)" pdo_mysql pdo_pgsql zip > /dev/null
 
 echo 'memory_limit=1G' > /usr/local/etc/php/conf.d/ci.ini
 

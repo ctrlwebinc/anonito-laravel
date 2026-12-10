@@ -103,23 +103,54 @@ class SchemaReader
         return match ($connection->getDriverName()) {
             'mysql', 'mariadb' => $connection->getDatabaseName(),
             'sqlite' => 'main',
-            'pgsql' => 'public',
+            'pgsql' => (string) $connection->scalar('select current_schema()'),
             default => null,
         };
     }
 
     /**
-     * Estimation du nombre de lignes (MySQL, MariaDB) tirée des statistiques du moteur,
-     * sans compter les lignes.
+     * Estimation du nombre de lignes tirée des statistiques du moteur, sans compter les
+     * lignes.
      *
      * @return array<string, int>
      */
     private function rowEstimates(Connection $connection): array
     {
-        if (! in_array($connection->getDriverName(), ['mysql', 'mariadb'], true)) {
+        return match ($connection->getDriverName()) {
+            'mysql', 'mariadb' => $this->mysqlRowEstimates($connection),
+            'pgsql' => $this->postgresRowEstimates($connection),
+            default => [],
+        };
+    }
+
+    /**
+     * `pg_class.reltuples` du schéma courant ; -1 tant que la table n'a jamais été analysée
+     * (PostgreSQL 14+), auquel cas on ne donne pas d'estimation.
+     *
+     * @return array<string, int>
+     */
+    private function postgresRowEstimates(Connection $connection): array
+    {
+        try {
+            return $connection->table('pg_catalog.pg_class as c')
+                ->join('pg_catalog.pg_namespace as n', 'n.oid', '=', 'c.relnamespace')
+                ->whereRaw('n.nspname = current_schema()')
+                ->whereIn('c.relkind', ['r', 'p'])
+                ->where('c.reltuples', '>=', 0)
+                ->select(['c.relname as anonito_table', 'c.reltuples as anonito_rows'])
+                ->pluck('anonito_rows', 'anonito_table')
+                ->map(fn (mixed $rows): int => (int) round((float) $rows))
+                ->all();
+        } catch (Throwable) {
             return [];
         }
+    }
 
+    /**
+     * @return array<string, int>
+     */
+    private function mysqlRowEstimates(Connection $connection): array
+    {
         try {
             // Alias explicites : MySQL 8 renvoie les colonnes d'information_schema en
             // majuscules (TABLE_NAME), que pluck('table_name') ne trouverait pas.

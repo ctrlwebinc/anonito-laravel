@@ -55,8 +55,8 @@ jobs:
       - name: composer check
         run: composer check
 
-  # Les mêmes tests sur une vraie base : MySQL et MariaDB, en services Docker (ce ne sont pas
-  # des actions, la politique local_only les permet).
+  # Les mêmes tests sur une vraie base : MySQL, MariaDB et PostgreSQL, en services Docker (ce
+  # ne sont pas des actions, la politique local_only les permet).
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -71,6 +71,11 @@ jobs:
           - name: mariadb-11.8
             image: mariadb:11.8
             ping: healthcheck.sh --connect --innodb_initialized
+          - name: postgres-17
+            image: postgres:17
+            ping: pg_isready -U root -d anonito_test
+            connection: pgsql
+            port: '5432'
 
     name: tests (${{ matrix.name }})
     container: php:8.5-cli
@@ -83,6 +88,9 @@ jobs:
           MYSQL_DATABASE: anonito_test
           MARIADB_ROOT_PASSWORD: root
           MARIADB_DATABASE: anonito_test
+          POSTGRES_USER: root
+          POSTGRES_PASSWORD: root
+          POSTGRES_DB: anonito_test
         options: >-
           --health-cmd="${{ matrix.ping }}"
           --health-interval=5s
@@ -90,9 +98,9 @@ jobs:
           --health-retries=30
 
     env:
-      DB_CONNECTION: mysql
+      DB_CONNECTION: ${{ matrix.connection || 'mysql' }}
       DB_HOST: db
-      DB_PORT: '3306'
+      DB_PORT: ${{ matrix.port || '3306' }}
       DB_DATABASE: anonito_test
       DB_USERNAME: root
       DB_PASSWORD: root

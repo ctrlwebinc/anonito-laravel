@@ -14,9 +14,13 @@ beforeEach(function (): void {
         $table->string('email')->unique();
         $table->string('first_name');
         $table->string('last_name')->nullable();
-        $table->string('full_name')->virtualAs(Schema::getConnection()->getDriverName() === 'sqlite'
-            ? "first_name || ' ' || last_name"
-            : "concat(first_name, ' ', last_name)");
+        // PostgreSQL 17 n'a que des colonnes générées stockées, et concat() n'y est pas
+        // immuable ; MySQL lit || comme un OU logique.
+        match (Schema::getConnection()->getDriverName()) {
+            'sqlite' => $table->string('full_name')->nullable()->virtualAs("first_name || ' ' || last_name"),
+            'pgsql' => $table->string('full_name')->nullable()->storedAs("first_name || ' ' || last_name"),
+            default => $table->string('full_name')->nullable()->virtualAs("concat(first_name, ' ', last_name)"),
+        };
     });
 
     Schema::create('role_user', function (Blueprint $table): void {
@@ -48,7 +52,7 @@ it('reads tables, columns and primary keys, never generated columns nor ignored 
 });
 
 it('estimates the row count from the engine statistics on MySQL and MariaDB', function (): void {
-    if (Schema::getConnection()->getDriverName() === 'sqlite') {
+    if (! in_array(Schema::getConnection()->getDriverName(), ['mysql', 'mariadb'], true)) {
         $this->markTestSkipped('Estimation propre à MySQL et MariaDB.');
     }
 
@@ -56,6 +60,23 @@ it('estimates the row count from the engine statistics on MySQL and MariaDB', fu
 
     expect($tables['users']->rowEstimate)->toBeInt()
         ->and($tables['logs']->rowEstimate)->toBeInt();
+});
+
+it('estimates the row count from the PostgreSQL statistics, once the table was analyzed', function (): void {
+    if (Schema::getConnection()->getDriverName() !== 'pgsql') {
+        $this->markTestSkipped('Estimation propre à PostgreSQL.');
+    }
+
+    Schema::getConnection()->table('users')->insert([
+        ['email' => 'a@exemple.test', 'first_name' => 'A'],
+        ['email' => 'b@exemple.test', 'first_name' => 'B'],
+    ]);
+    Schema::getConnection()->statement('analyze users');
+
+    $tables = collect(resolve(SchemaReader::class)->tables())->keyBy('name');
+
+    expect($tables['users']->rowEstimate)->toBe(2)
+        ->and($tables['logs']->rowEstimate)->toBeNull();
 });
 
 it('declares the structure to anonito, without any row', function (): void {
