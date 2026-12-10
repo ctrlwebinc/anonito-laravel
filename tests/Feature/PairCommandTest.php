@@ -89,6 +89,50 @@ it('stops when the code expires', function (): void {
     expect((string) file_get_contents($this->envPath))->not->toContain('ANONITO_TOKEN');
 });
 
+it('waits while an owner approves a member\'s workstation, then warns about the token expiry', function (): void {
+    Http::fake([
+        'anonito.test/api/v1/pairing' => Http::response(ticket(), 201),
+        'anonito.test/api/v1/pairing/*' => Http::sequence()
+            ->push(['data' => ['status' => 'pending']])
+            ->push(['data' => ['status' => 'awaiting_approval']])
+            ->push(['data' => ['status' => 'awaiting_approval']])
+            ->push(['data' => [
+                'status' => 'approved',
+                'token' => '13|jeton-du-poste',
+                'environment' => [
+                    'name' => 'Portable de Marc',
+                    'role' => 'workstation',
+                    'application' => ['name' => 'Boutique'],
+                    'token_expires_at' => '2027-03-10T12:00:00+00:00',
+                ],
+            ]]),
+    ]);
+
+    $this->artisan('anonito:pair')
+        ->expectsOutputToContain('un propriétaire du compte doit l\'approuver')
+        ->expectsOutputToContain('2027-03-10')
+        ->assertSuccessful();
+
+    expect((string) file_get_contents($this->envPath))->toContain('ANONITO_TOKEN="13|jeton-du-poste"')
+        ->not->toContain('ANONITO_KEY');
+    Sleep::assertSleptTimes(3);
+});
+
+it('stops when an owner refuses the workstation', function (): void {
+    Http::fake([
+        'anonito.test/api/v1/pairing' => Http::response(ticket(), 201),
+        'anonito.test/api/v1/pairing/*' => Http::sequence()
+            ->push(['data' => ['status' => 'awaiting_approval']])
+            ->push(['data' => ['status' => 'refused']]),
+    ]);
+
+    $this->artisan('anonito:pair')
+        ->expectsOutputToContain('refusé')
+        ->assertFailed();
+
+    expect((string) file_get_contents($this->envPath))->not->toContain('ANONITO_TOKEN');
+});
+
 it('refuses to replace an existing token without --force', function (): void {
     config()->set('anonito.token', 'existing');
 

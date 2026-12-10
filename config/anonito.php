@@ -77,6 +77,8 @@ return [
     'pairing' => [
         // Intervalle entre deux interrogations pendant l'appariement, en secondes.
         'poll_interval' => 3,
+        // Pendant que le poste d'un membre attend l'approbation d'un propriétaire.
+        'awaiting_poll_interval' => 15,
     ],
 
 ];

@@ -24,8 +24,15 @@ php artisan anonito:pair
 ```
 
 `anonito:pair` affiche un code à usage unique. Dans anonito, ouvrez l'application, onglet
-« Environnements », « Apparier un package », et saisissez le code. Le jeton est ensuite
-enregistré dans `.env` (`ANONITO_TOKEN`).
+« Environnements », et saisissez le code :
+
+- **serveur** (source ou test) : « Apparier un package », réservé aux propriétaires du compte ;
+- **poste de développement** : « Apparier mon poste », ouvert à tout membre. Celui d'un
+  simple membre attend l'approbation d'un propriétaire (jusqu'à 24 h, prévenu par
+  courriel) : laissez la commande ouverte. Le jeton d'un poste expire après 90 jours ; la
+  commande affiche la date, et le renouvellement se fait dans anonito.
+
+Le jeton est ensuite enregistré dans `.env` (`ANONITO_TOKEN`).
 
 Sur le serveur **source** (production), l'appariement génère aussi `ANONITO_KEY`, la clé
 de pseudonymisation. **Sauvegardez-la avec vos autres secrets** : elle ne quitte jamais ce

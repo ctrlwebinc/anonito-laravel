@@ -47,7 +47,8 @@ class PairCommand extends Command
 
         $this->newLine();
         $this->line('  Code d\'appariement : <options=bold>'.$ticket['code'].'</>');
-        $this->line('  Dans anonito, ouvrez l\'application, onglet « Environnements », « Apparier un package », et saisissez ce code.');
+        $this->line('  Dans anonito, ouvrez l\'application, onglet « Environnements », et saisissez ce code :');
+        $this->line('  « Apparier mon poste » pour votre poste de développement, « Apparier un package » pour un serveur.');
         $this->line('  Il expire à '.Carbon::parse($ticket['expires_at'])->setTimezone(config()->string('app.timezone', 'UTC'))->format('H:i').'.');
         $this->newLine();
 
@@ -67,6 +68,12 @@ class PairCommand extends Command
             (string) (is_array($result['environment']['application'] ?? null) ? ($result['environment']['application']['name'] ?? '') : ''),
         ));
 
+        $expiresAt = $result['environment']['token_expires_at'] ?? null;
+
+        if (is_string($expiresAt) && $expiresAt !== '') {
+            $this->components->warn('Ce jeton expire le '.Carbon::parse($expiresAt)->setTimezone(config()->string('app.timezone', 'UTC'))->format('Y-m-d').' : renouvelez-le dans anonito avant cette date.');
+        }
+
         if ($role === 'source') {
             $this->ensurePseudonymizationKey($env);
         }
@@ -75,11 +82,16 @@ class PairCommand extends Command
     }
 
     /**
+     * Interroge anonito jusqu'à l'approbation. Le poste d'un membre attend ensuite l'accord
+     * d'un propriétaire (jusqu'à 24 h) : on interroge alors moins souvent.
+     *
      * @return array{token: string, environment: array<string, mixed>}|null
      */
     private function waitForApproval(AnonitoClient $client, string $id, string $secret): ?array
     {
         $interval = max(0, (int) config('anonito.pairing.poll_interval', 3));
+        $awaitingInterval = max(0, (int) config('anonito.pairing.awaiting_poll_interval', 15));
+        $announced = false;
 
         while (true) {
             try {
@@ -94,9 +106,23 @@ class PairCommand extends Command
                 return ['token' => $status['token'], 'environment' => $status['environment']];
             }
 
+            if ($status['status'] === 'awaiting_approval') {
+                if (! $announced) {
+                    $this->components->info('Demande envoyée : un propriétaire du compte doit l\'approuver (il est prévenu par courriel). Laissez cette commande ouverte.');
+                    $announced = true;
+                }
+
+                Sleep::for($awaitingInterval)->seconds();
+
+                continue;
+            }
+
             if ($status['status'] !== 'pending') {
                 $this->components->error(match ($status['status']) {
-                    'expired' => 'Le code a expiré sans être approuvé : relancez la commande.',
+                    'expired' => $announced
+                        ? 'Aucun propriétaire n\'a approuvé la demande à temps : relancez la commande.'
+                        : 'Le code a expiré sans être approuvé : relancez la commande.',
+                    'refused' => 'Un propriétaire a refusé la demande de ce poste.',
                     'claimed' => 'Ce code a déjà servi : relancez la commande.',
                     default => 'Appariement interrompu ('.$status['status'].').',
                 });
