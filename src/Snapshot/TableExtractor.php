@@ -10,6 +10,8 @@ use Ctrlweb\Anonito\Anonymization\Pseudonymizer;
 use Ctrlweb\Anonito\Anonymization\TableRules;
 use Ctrlweb\Anonito\Encryption\ChunkCipher;
 use Illuminate\Database\Connection;
+use Illuminate\Database\Query\Builder;
+use Pdo\Mysql;
 
 /**
  * Lit une table de la source dans l'ordre de sa clé primaire, anonymise chaque ligne en
@@ -119,7 +121,85 @@ final class TableExtractor
     }
 
     /**
-     * Pagination par clé (jamais d'OFFSET) ; curseur simple sans clé primaire.
+     * Lit en un seul passage une table sans clé primaire, sans jamais la charger en entier en
+     * mémoire : PDO garde par défaut tout le résultat côté client, même avec `cursor()`.
+     * Aucune autre requête ne passe sur la connexion pendant la lecture d'une table.
+     *
+     * @param  list<string>  $columns
+     * @return \Generator<int, array<string, mixed>>
+     */
+    private function stream(string $table, array $columns): \Generator
+    {
+        $query = $this->connection->table($table)->select($columns);
+
+        $driver = $this->connection->getDriverName();
+
+        if ($driver === 'pgsql') {
+            yield from $this->postgresCursor($query);
+        } elseif ($driver === 'mysql' || $driver === 'mariadb') {
+            yield from $this->unbufferedCursor($query);
+        } else {
+            yield from $this->plainCursor($query);
+        }
+    }
+
+    /**
+     * Curseur côté serveur : PostgreSQL envoie les lignes par lots de `batchSize`. Un curseur
+     * ne vit que dans une transaction (en lecture seule, annulée à la fin).
+     *
+     * @return \Generator<int, array<string, mixed>>
+     */
+    private function postgresCursor(Builder $query): \Generator
+    {
+        $cursor = 'anonito_rows_'.bin2hex(random_bytes(4));
+        $this->connection->beginTransaction();
+
+        try {
+            $this->connection->statement('declare '.$cursor.' no scroll cursor for '.$query->toSql(), $query->getBindings());
+
+            do {
+                $batch = $this->connection->select(sprintf('fetch forward %d from %s', $this->batchSize, $cursor));
+
+                foreach ($batch as $row) {
+                    yield $this->readable((array) $row);
+                }
+            } while (count($batch) === $this->batchSize);
+        } finally {
+            $this->connection->rollBack();
+        }
+    }
+
+    /**
+     * Requête sans tampon : MySQL et MariaDB envoient les lignes au fil de la lecture. Le
+     * mode tampon est rétabli ensuite, même si la lecture s'arrête en route.
+     *
+     * @return \Generator<int, array<string, mixed>>
+     */
+    private function unbufferedCursor(Builder $query): \Generator
+    {
+        $pdo = $this->connection->getReadPdo();
+        $attribute = class_exists(Mysql::class) ? Mysql::ATTR_USE_BUFFERED_QUERY : \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY;
+        $pdo->setAttribute($attribute, false);
+
+        try {
+            yield from $this->plainCursor($query);
+        } finally {
+            $pdo->setAttribute($attribute, true);
+        }
+    }
+
+    /**
+     * @return \Generator<int, array<string, mixed>>
+     */
+    private function plainCursor(Builder $query): \Generator
+    {
+        foreach ($query->cursor() as $row) {
+            yield $this->readable((array) $row);
+        }
+    }
+
+    /**
+     * Pagination par clé (jamais d'OFFSET) ; lecture en flux sans clé primaire.
      *
      * @param  list<string>  $columns
      * @param  list<string>  $primaryKey
@@ -128,9 +208,7 @@ final class TableExtractor
     private function rows(string $table, array $columns, array $primaryKey): \Generator
     {
         if ($primaryKey === []) {
-            foreach ($this->connection->table($table)->select($columns)->cursor() as $row) {
-                yield $this->readable((array) $row);
-            }
+            yield from $this->stream($table, $columns);
 
             return;
         }
