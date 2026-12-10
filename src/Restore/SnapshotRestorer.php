@@ -207,6 +207,12 @@ class SnapshotRestorer
             }
         }
 
+        // PostgreSQL refuse des octets bruts dans un paramètre texte : une colonne bytea reçoit
+        // sa forme hexadécimale (\x…), qu'il accepte en entrée.
+        $binary = $this->connection->getDriverName() === 'pgsql'
+            ? array_keys(array_filter($local, fn (array $column): bool => $column['type'] === 'bytea'))
+            : [];
+
         $rows = 0;
         $batch = [];
 
@@ -216,6 +222,12 @@ class SnapshotRestorer
 
                 foreach ($kept as $name) {
                     $row[$name] = $values[$positions[$name]] ?? null;
+                }
+
+                foreach ($binary as $name) {
+                    if (is_string($row[$name] ?? null)) {
+                        $row[$name] = '\x'.bin2hex($row[$name]);
+                    }
                 }
 
                 $batch[] = $row;

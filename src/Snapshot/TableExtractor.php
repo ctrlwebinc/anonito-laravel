@@ -101,6 +101,24 @@ final class TableExtractor
     }
 
     /**
+     * PDO pgsql lit les colonnes `bytea` comme des flux : on en lit les octets, pour que
+     * l'anonymisation et l'encodage des blocs voient la valeur.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function readable(array $row): array
+    {
+        foreach ($row as $column => $value) {
+            if (is_resource($value)) {
+                $row[$column] = (string) stream_get_contents($value);
+            }
+        }
+
+        return $row;
+    }
+
+    /**
      * Pagination par clé (jamais d'OFFSET) ; curseur simple sans clé primaire.
      *
      * @param  list<string>  $columns
@@ -111,7 +129,7 @@ final class TableExtractor
     {
         if ($primaryKey === []) {
             foreach ($this->connection->table($table)->select($columns)->cursor() as $row) {
-                yield (array) $row;
+                yield $this->readable((array) $row);
             }
 
             return;
@@ -135,7 +153,7 @@ final class TableExtractor
             $batch = $query->limit($this->batchSize)->get();
 
             foreach ($batch as $row) {
-                yield (array) $row;
+                yield $this->readable((array) $row);
             }
 
             if ($batch->count() < $this->batchSize) {

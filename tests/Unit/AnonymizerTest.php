@@ -35,6 +35,38 @@ it('fakes deterministically, with the same fake for the same value in every tabl
         ->and($this->anonymizer->apply($email, 'jean@gmail.com'))->not->toBe($first);
 });
 
+it('gives a uuid column a well-formed, deterministic version 8 uuid', function (string $strategy): void {
+    $uuid = rule($strategy, ['fake_type' => 'text'], 'uuid');
+    $source = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    $result = $this->anonymizer->apply($uuid, $source);
+
+    expect($result)->toMatch('/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/')
+        ->and($result)->not->toBe($source)
+        ->and($this->anonymizer->apply($uuid, $source))->toBe($result);
+})->with(['hash', 'fake']);
+
+it('fits a value to the length of a PostgreSQL character column', function (string $type, int $length): void {
+    expect(mb_strlen((string) $this->anonymizer->apply(rule('hash', type: $type), 'Marie Tremblay')))->toBe($length);
+})->with([
+    ['character varying(12)', 12],
+    ['character(8)', 8],
+    ['varchar(10)', 10],
+]);
+
+it('gives a NOT NULL column a value its type accepts', function (string $type, string|int $value): void {
+    expect($this->anonymizer->apply(rule('null', type: $type, nullable: false), 'secret'))->toBe($value);
+})->with([
+    ['uuid', '00000000-0000-0000-0000-000000000000'],
+    ['text[]', '{}'],
+    ['timestamp(0) without time zone[]', '{}'],
+    ['inet', '0.0.0.0'],
+    ['boolean', 0],
+    ['money', 0],
+    ['interval', '00:00:00'],
+    ['timestamp(0) with time zone', '1970-01-01 00:00:00'],
+    ['character varying(255)', ''],
+]);
+
 it('depends on the pseudonymization key', function (): void {
     $other = new Anonymizer(new Pseudonymizer('base64:'.base64_encode(str_repeat('z', 32))));
     $email = rule('fake', ['fake_type' => 'email']);

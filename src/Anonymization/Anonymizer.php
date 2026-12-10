@@ -64,6 +64,10 @@ final class Anonymizer
             return $this->integerFrom($rule, $digest);
         }
 
+        if ($this->isUuid($rule)) {
+            return $this->uuidFrom($digest);
+        }
+
         $length = is_int($rule->options['length'] ?? null) ? $rule->options['length'] : 64;
 
         return $this->fit($rule, substr(bin2hex($digest), 0, max(8, min(64, $length))));
@@ -79,7 +83,32 @@ final class Anonymizer
             return $this->integerFrom($rule, $digest);
         }
 
+        if ($this->isUuid($rule)) {
+            return $this->uuidFrom($digest);
+        }
+
         return $this->fit($rule, $this->fakes->generate($type, new Seed($digest), $value));
+    }
+
+    /**
+     * Colonne `uuid` de PostgreSQL : elle n'accepte qu'un UUID bien formé.
+     */
+    private function isUuid(ColumnRule $rule): bool
+    {
+        return str_starts_with(strtolower($rule->type), 'uuid');
+    }
+
+    /**
+     * UUID de version 8 (contenu libre, RFC 9562) tiré de l'empreinte : déterministe, et
+     * distinct de tout UUID aléatoire (version 4) de la source.
+     */
+    private function uuidFrom(string $digest): string
+    {
+        $bytes = substr($digest, 0, 16);
+        $bytes[6] = chr((ord($bytes[6]) & 0x0F) | 0x80);
+        $bytes[8] = chr((ord($bytes[8]) & 0x3F) | 0x80);
+
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
     }
 
     /**
@@ -137,12 +166,12 @@ final class Anonymizer
     }
 
     /**
-     * Coupe une chaîne à la longueur déclarée (`varchar(20)`, `char(8)`), pour que la
-     * restauration ne la refuse pas.
+     * Coupe une chaîne à la longueur déclarée (`varchar(20)`, `char(8)`, et sous PostgreSQL
+     * `character varying(20)`, `character(8)`), pour que la restauration ne la refuse pas.
      */
     private function fit(ColumnRule $rule, string $value): string
     {
-        if (preg_match('/^(?:var)?char\((\d+)\)/i', $rule->type, $matches) === 1) {
+        if (preg_match('/^(?:(?:var)?char|character(?: varying)?)\((\d+)\)/i', $rule->type, $matches) === 1) {
             return mb_substr($value, 0, (int) $matches[1]);
         }
 
