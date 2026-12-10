@@ -54,3 +54,71 @@ jobs:
 
       - name: composer check
         run: composer check
+
+  # Les mêmes tests sur une vraie base : MySQL et MariaDB, en services Docker (ce ne sont pas
+  # des actions, la politique local_only les permet).
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: mysql-8.4
+            image: mysql:8.4
+            ping: mysqladmin ping -h 127.0.0.1 -uroot -proot
+          - name: mariadb-11.8
+            image: mariadb:11.8
+            ping: healthcheck.sh --connect --innodb_initialized
+
+    name: tests (${{ matrix.name }})
+    container: php:8.5-cli
+
+    services:
+      db:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: anonito_test
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: anonito_test
+        options: >-
+          --health-cmd="${{ matrix.ping }}"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+
+    env:
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: '3306'
+      DB_DATABASE: anonito_test
+      DB_USERNAME: root
+      DB_PASSWORD: root
+
+    steps:
+      - name: Install git
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git ca-certificates > /dev/null
+
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git init -q "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          git -c "http.extraHeader=Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+
+      - name: Prepare PHP and Composer
+        run: sh .github/ci/prepare-php.sh
+
+      - name: Install dependencies
+        run: composer update --no-interaction --no-progress --prefer-dist
+
+      - name: Tests
+        run: composer test

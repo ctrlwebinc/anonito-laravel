@@ -121,9 +121,12 @@ class SchemaReader
         }
 
         try {
+            // Alias explicites : MySQL 8 renvoie les colonnes d'information_schema en
+            // majuscules (TABLE_NAME), que pluck('table_name') ne trouverait pas.
             return $connection->table('information_schema.tables')
                 ->where('table_schema', $connection->getDatabaseName())
-                ->pluck('table_rows', 'table_name')
+                ->select(['table_name as anonito_table', 'table_rows as anonito_rows'])
+                ->pluck('anonito_rows', 'anonito_table')
                 ->map(fn (mixed $rows): int => (int) $rows)
                 ->all();
         } catch (Throwable) {

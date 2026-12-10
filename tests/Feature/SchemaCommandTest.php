@@ -14,7 +14,9 @@ beforeEach(function (): void {
         $table->string('email')->unique();
         $table->string('first_name');
         $table->string('last_name')->nullable();
-        $table->string('full_name')->virtualAs("first_name || ' ' || last_name");
+        $table->string('full_name')->virtualAs(Schema::getConnection()->getDriverName() === 'sqlite'
+            ? "first_name || ' ' || last_name"
+            : "concat(first_name, ' ', last_name)");
     });
 
     Schema::create('role_user', function (Blueprint $table): void {
@@ -43,6 +45,17 @@ it('reads tables, columns and primary keys, never generated columns nor ignored 
         ->and($tables['role_user']->primaryKey)->toBe(['role_id', 'user_id'])
         ->and($tables['logs']->primaryKey)->toBeNull()
         ->and($tables['users']->toArray()['columns'][3])->toMatchArray(['name' => 'last_name', 'nullable' => true]);
+});
+
+it('estimates the row count from the engine statistics on MySQL and MariaDB', function (): void {
+    if (Schema::getConnection()->getDriverName() === 'sqlite') {
+        $this->markTestSkipped('Estimation propre à MySQL et MariaDB.');
+    }
+
+    $tables = collect(resolve(SchemaReader::class)->tables())->keyBy('name');
+
+    expect($tables['users']->rowEstimate)->toBeInt()
+        ->and($tables['logs']->rowEstimate)->toBeInt();
 });
 
 it('declares the structure to anonito, without any row', function (): void {
