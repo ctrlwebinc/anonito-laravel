@@ -70,8 +70,9 @@ return [
     ],
 
     'encryption' => [
-        // Implémentation X-Wing : `auto` (l'extension Rust pqcrypto si elle est chargée,
-        // sinon le PHP pur), `extension` ou `php`.
+        // Implémentation X-Wing : `auto` (sodium natif de PHP 8.6 s'il fournit X-Wing,
+        // sinon l'extension Rust pqcrypto si elle est chargée, sinon le PHP pur), `sodium`,
+        // `extension` ou `php`.
         'kem' => env('ANONITO_KEM', 'auto'),
     ],
 

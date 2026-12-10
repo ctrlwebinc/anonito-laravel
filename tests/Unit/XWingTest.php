@@ -8,6 +8,7 @@ use Ctrlweb\Anonito\Encryption\Kem;
 use Ctrlweb\Anonito\Encryption\KemSelector;
 use Ctrlweb\Anonito\Encryption\PhpXWing;
 use Ctrlweb\Anonito\Encryption\PublicKeyFormat;
+use Ctrlweb\Anonito\Encryption\SodiumXWing;
 use ParagonIE\PQCrypto\XWing;
 
 /**
@@ -34,6 +35,13 @@ function xwingImplementations(): array
 {
     return [
         'php' => [fn (): Kem => new PhpXWing],
+        'sodium' => [function (): Kem {
+            if (! SodiumXWing::isAvailable()) {
+                test()->markTestSkipped('Ce PHP ne fournit pas X-Wing dans sodium.');
+            }
+
+            return new SodiumXWing;
+        }],
         'extension' => [function (): Kem {
             if (! ExtensionXWing::isAvailable()) {
                 test()->markTestSkipped("L'extension pqcrypto n'est pas chargée.");
@@ -94,7 +102,11 @@ it('matches the official ciphertexts with the library deterministic encapsulatio
 
 it('selects the implementation from the configuration', function (): void {
     expect(KemSelector::select(KemSelector::PHP))->toBeInstanceOf(PhpXWing::class)
-        ->and(KemSelector::select(KemSelector::AUTO)->name())->toBe(ExtensionXWing::isAvailable() ? 'extension' : 'php')
+        ->and(KemSelector::select(KemSelector::AUTO)->name())->toBe(match (true) {
+            SodiumXWing::isAvailable() => 'sodium',
+            ExtensionXWing::isAvailable() => 'extension',
+            default => 'php',
+        })
         ->and(fn () => KemSelector::select('rot13'))->toThrow(EncryptionException::class);
 
     config()->set('anonito.encryption.kem', 'php');
@@ -108,6 +120,32 @@ it('refuses the extension when it is not loaded', function (): void {
     }
 
     expect(fn () => KemSelector::select(KemSelector::EXTENSION))->toThrow(EncryptionException::class);
+});
+
+it('refuses native sodium when this PHP lacks it', function (): void {
+    if (SodiumXWing::isAvailable()) {
+        $this->markTestSkipped('Ce PHP fournit X-Wing dans sodium.');
+    }
+
+    expect(fn () => KemSelector::select(KemSelector::SODIUM))->toThrow(EncryptionException::class);
+});
+
+it('interoperates between the available implementations', function (): void {
+    $implementations = array_values(array_filter([
+        new PhpXWing,
+        SodiumXWing::isAvailable() ? new SodiumXWing : null,
+        ExtensionXWing::isAvailable() ? new ExtensionXWing : null,
+    ]));
+
+    foreach ($implementations as $sender) {
+        foreach ($implementations as $recipient) {
+            $keyPair = $recipient->generateKeyPair();
+            $encapsulation = $sender->encapsulate($keyPair->publicKey);
+
+            expect($recipient->decapsulate($keyPair->secretKey, $encapsulation->ciphertext))
+                ->toBe($encapsulation->sharedSecret, "{$sender->name()} vers {$recipient->name()}");
+        }
+    }
 });
 
 it('encodes and decodes public keys in the xwing1 format', function (): void {
